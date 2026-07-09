@@ -1,12 +1,16 @@
-// Suara mesin + musik latar, semuanya disintesis dengan WebAudio (tanpa file aset).
+import { settings } from './config';
+
+// Semua suara disintesis WebAudio — tanpa file aset.
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  private sfxBus!: GainNode;
+  private musicGain!: GainNode;
   private engineGain!: GainNode;
   private engineOsc!: OscillatorNode;
   private engineOsc2!: OscillatorNode;
   private engineFilter!: BiquadFilterNode;
-  private musicGain!: GainNode;
+  private screechGain!: GainNode;
   private musicTimer: number | null = null;
   muted = false;
 
@@ -15,29 +19,32 @@ export class GameAudio {
     if (this.ctx) return;
     const ctx = new AudioContext();
     this.ctx = ctx;
-    // Sebagian browser membuat context dalam keadaan 'suspended' — pastikan jalan
     if (ctx.state === 'suspended') void ctx.resume();
     document.addEventListener('pointerdown', () => {
       if (ctx.state === 'suspended') void ctx.resume();
     });
 
     this.master = ctx.createGain();
-    this.master.gain.value = 1;
     this.master.connect(ctx.destination);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.connect(this.master);
+    this.musicGain = ctx.createGain();
+    this.musicGain.connect(this.master);
+    this.applyVolumes();
 
-    // --- Mesin: dua osilator + lowpass, pitch mengikuti kecepatan ---
+    // --- Mesin: dua osilator + lowpass, pitch mengikuti RPM gearbox ---
     this.engineGain = ctx.createGain();
-    this.engineGain.gain.value = 0.0;
+    this.engineGain.gain.value = 0;
     this.engineFilter = ctx.createBiquadFilter();
     this.engineFilter.type = 'lowpass';
     this.engineFilter.frequency.value = 400;
 
     this.engineOsc = ctx.createOscillator();
     this.engineOsc.type = 'sawtooth';
-    this.engineOsc.frequency.value = 55;
+    this.engineOsc.frequency.value = 60;
     this.engineOsc2 = ctx.createOscillator();
     this.engineOsc2.type = 'square';
-    this.engineOsc2.frequency.value = 27.5;
+    this.engineOsc2.frequency.value = 30;
 
     const oscMix = ctx.createGain();
     oscMix.gain.value = 0.6;
@@ -45,20 +52,40 @@ export class GameAudio {
     this.engineOsc2.connect(oscMix);
     oscMix.connect(this.engineFilter);
     this.engineFilter.connect(this.engineGain);
-    this.engineGain.connect(this.master);
+    this.engineGain.connect(this.sfxBus);
     this.engineOsc.start();
     this.engineOsc2.start();
 
-    // --- Musik latar: arpeggio Am-F-C-G sederhana ---
-    this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 0.05;
-    this.musicGain.connect(this.master);
+    // --- Ban berdecit: white noise -> bandpass ---
+    const noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    noise.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 950;
+    bp.Q.value = 1.6;
+    this.screechGain = ctx.createGain();
+    this.screechGain.gain.value = 0;
+    noise.connect(bp);
+    bp.connect(this.screechGain);
+    this.screechGain.connect(this.sfxBus);
+    noise.start();
+
     this.startMusic();
+  }
+
+  applyVolumes() {
+    if (!this.ctx) return;
+    this.musicGain.gain.value = 0.09 * settings.music;
+    this.sfxBus.gain.value = settings.sfx;
   }
 
   private startMusic() {
     const ctx = this.ctx!;
-    // 4 akor x 4 nada arpeggio (Am, F, C, G)
+    // Arpeggio Am - F - C - G
     const melody = [
       440.0, 523.25, 659.25, 523.25,
       349.23, 440.0, 523.25, 440.0,
@@ -72,7 +99,6 @@ export class GameAudio {
 
     const schedule = () => {
       while (nextTime < ctx.currentTime + 0.4) {
-        // Nada arpeggio
         const osc = ctx.createOscillator();
         osc.type = 'triangle';
         osc.frequency.value = melody[step % melody.length];
@@ -84,7 +110,6 @@ export class GameAudio {
         osc.start(nextTime);
         osc.stop(nextTime + stepDur);
 
-        // Bass tiap awal akor
         if (step % 4 === 0) {
           const b = ctx.createOscillator();
           b.type = 'sine';
@@ -97,7 +122,6 @@ export class GameAudio {
           b.start(nextTime);
           b.stop(nextTime + stepDur * 4);
         }
-
         nextTime += stepDur;
         step++;
       }
@@ -106,16 +130,59 @@ export class GameAudio {
     schedule();
   }
 
-  /** Dipanggil tiap frame: pitch & volume mesin mengikuti kecepatan */
-  updateEngine(speedKmh: number, throttle: number) {
+  /** Pitch & volume mesin dari RPM fake gearbox (dipanggil tiap frame) */
+  updateEngine(rpm: number, throttle: number, nitro: boolean) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const freq = 55 + speedKmh * 1.6 + throttle * 25;
-    this.engineOsc.frequency.setTargetAtTime(freq, t, 0.1);
-    this.engineOsc2.frequency.setTargetAtTime(freq / 2, t, 0.1);
-    this.engineFilter.frequency.setTargetAtTime(350 + speedKmh * 9, t, 0.1);
-    const vol = 0.025 + (speedKmh / 130) * 0.035 + throttle * 0.02;
-    this.engineGain.gain.setTargetAtTime(vol, t, 0.1);
+    const freq = 62 + rpm * 118 + (nitro ? 28 : 0);
+    this.engineOsc.frequency.setTargetAtTime(freq, t, 0.06);
+    this.engineOsc2.frequency.setTargetAtTime(freq / 2, t, 0.06);
+    this.engineFilter.frequency.setTargetAtTime(320 + rpm * 950 + (nitro ? 500 : 0), t, 0.08);
+    const vol = 0.03 + rpm * 0.05 + throttle * 0.02 + (nitro ? 0.02 : 0);
+    this.engineGain.gain.setTargetAtTime(vol, t, 0.08);
+  }
+
+  /** Intensitas decit ban 0..1 */
+  setScreech(intensity: number) {
+    if (!this.ctx) return;
+    this.screechGain.gain.setTargetAtTime(intensity * 0.12, this.ctx.currentTime, 0.05);
+  }
+
+  /** Suara tabrakan: burst noise pendek */
+  crash(intensity: number) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const dur = 0.25;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 700;
+    const g = ctx.createGain();
+    g.gain.value = 0.25 * intensity;
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxBus);
+    src.start();
+  }
+
+  /** Beep countdown: rendah 3x, tinggi saat GO */
+  beep(final: boolean) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = final ? 880 : 440;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.12, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (final ? 0.5 : 0.18));
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start();
+    osc.stop(ctx.currentTime + (final ? 0.5 : 0.2));
   }
 
   toggleMute(): boolean {

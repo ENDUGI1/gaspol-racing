@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+import type { GhostData } from './config';
+import type { Car } from './car';
+
+const SAMPLE_MS = 100;
+
+/** Merekam jejak lap untuk ghost */
+export class GhostRecorder {
+  private frames: number[] = [];
+  private lastSample = 0;
+  recording = false;
+
+  start(now: number) {
+    this.frames = [];
+    this.lastSample = now - SAMPLE_MS;
+    this.recording = true;
+  }
+
+  sample(car: Car, now: number) {
+    if (!this.recording || now - this.lastSample < SAMPLE_MS) return;
+    this.lastSample = now;
+    const p = car.group.position;
+    const q = car.group.quaternion;
+    this.frames.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w);
+  }
+
+  stop(): GhostData {
+    this.recording = false;
+    return { interval: SAMPLE_MS, frames: this.frames };
+  }
+}
+
+/** Memutar ulang ghost lap terbaik sebagai mobil transparan */
+export class GhostPlayer {
+  group = new THREE.Group();
+  private data: GhostData;
+  private frameCount: number;
+
+  constructor(scene: THREE.Scene, data: GhostData) {
+    this.data = data;
+    this.frameCount = Math.floor(data.frames.length / 7);
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x58c4ff, transparent: true, opacity: 0.35, depthWrite: false,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8), mat);
+    body.position.y = -0.1;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.6), mat);
+    cabin.position.set(0, 0.4, -0.25);
+    this.group.add(body, cabin);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+
+  /** lapElapsedMs = waktu berjalan lap saat ini */
+  update(lapElapsedMs: number) {
+    if (this.frameCount < 2) return;
+    const total = (this.frameCount - 1) * this.data.interval;
+    const t = Math.min(lapElapsedMs, total);
+    const fi = t / this.data.interval;
+    const i0 = Math.min(Math.floor(fi), this.frameCount - 2);
+    const alpha = fi - i0;
+    const f = this.data.frames;
+    const a = i0 * 7;
+    const b = (i0 + 1) * 7;
+    this.group.visible = true;
+    this.group.position.set(
+      THREE.MathUtils.lerp(f[a], f[b], alpha),
+      THREE.MathUtils.lerp(f[a + 1], f[b + 1], alpha),
+      THREE.MathUtils.lerp(f[a + 2], f[b + 2], alpha)
+    );
+    const qa = new THREE.Quaternion(f[a + 3], f[a + 4], f[a + 5], f[a + 6]);
+    const qb = new THREE.Quaternion(f[b + 3], f[b + 4], f[b + 5], f[b + 6]);
+    this.group.quaternion.slerpQuaternions(qa, qb, alpha);
+  }
+
+  hide() { this.group.visible = false; }
+  dispose(scene: THREE.Scene) { scene.remove(this.group); }
+}

@@ -2,48 +2,123 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Gaspol Racing</title>
+  <meta name="description" content="Game balap mobil 3D di browser — main langsung di HP atau desktop, gratis!" />
+  <meta name="theme-color" content="#0d1b2a" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta property="og:title" content="Gaspol Racing 🏁" />
+  <meta property="og:description" content="Game balap mobil 3D di browser. Time trial, lawan AI, drift, nitro — main langsung tanpa install!" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       width: 100%; height: 100%;
       overflow: hidden;
       touch-action: none;
-      background: #111;
+      background: #0d1b2a;
       font-family: 'Segoe UI', system-ui, sans-serif;
       -webkit-user-select: none; user-select: none;
     }
     #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    button { font-family: inherit; }
 
-    #hud {
-      position: fixed; top: 12px; left: 12px;
-      color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6);
-      pointer-events: none; line-height: 1.5;
+    /* ---------- HUD ---------- */
+    #hud { display: none; }
+    body.racing #hud { display: block; }
+    #hud > * { position: fixed; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+    #laps { top: 12px; left: 12px; font-size: 17px; font-weight: 700; }
+    #times { top: 36px; left: 12px; font-size: 12.5px; opacity: .9; line-height: 1.55; font-variant-numeric: tabular-nums; }
+    #position { top: 10px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 800; font-style: italic; }
+    #wrongway {
+      top: 20%; left: 50%; transform: translateX(-50%);
+      font-size: 26px; font-weight: 800; color: #ff5f4d;
+      animation: blink .5s steps(1) infinite; display: none;
     }
-    #speed { font-size: 34px; font-weight: 700; }
-    #speed span { font-size: 16px; font-weight: 400; opacity: .8; }
-    #laps { font-size: 15px; opacity: .95; }
-    #times { font-size: 13px; opacity: .85; font-variant-numeric: tabular-nums; }
-
-    #btn-reset, #btn-mute {
-      position: fixed; top: 12px;
-      width: 44px; height: 44px; border-radius: 50%;
-      border: none; background: rgba(255,255,255,.2); color: #fff;
-      font-size: 22px; cursor: pointer; backdrop-filter: blur(4px);
+    @keyframes blink { 50% { opacity: .15; } }
+    #center-text {
+      top: 34%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 44px; font-weight: 900; font-style: italic; display: none;
+      -webkit-text-stroke: 1px rgba(0,0,0,.3);
     }
-    #btn-reset { right: 12px; }
-    #btn-mute { right: 66px; font-size: 18px; }
+    #center-text.big { font-size: 92px; }
+    #toast {
+      bottom: 210px; left: 50%; transform: translateX(-50%);
+      background: rgba(13,27,42,.85); padding: 10px 22px; border-radius: 999px;
+      font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .3s;
+      pointer-events: none; white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+    #speedo { bottom: 8px; left: 50%; transform: translateX(-50%); width: 150px; height: 150px; }
+    #minimap { top: 64px; right: 10px; width: 130px; height: 130px; opacity: .9; }
+    #nitro {
+      bottom: 158px; left: 50%; transform: translateX(-50%);
+      width: 150px; height: 10px; border-radius: 999px;
+      background: rgba(255,255,255,.15); overflow: hidden;
+      border: 1px solid rgba(255,255,255,.25);
+    }
+    #nitro-fill {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: linear-gradient(90deg, #58c4ff, #9b5cff);
+      transition: width .15s linear;
+    }
+    #nitro-fill.burning { background: linear-gradient(90deg, #ffd166, #ff5f4d); }
 
+    /* ---------- Tombol kecil atas ---------- */
+    .topbtn {
+      position: fixed; top: 12px; z-index: 5;
+      width: 42px; height: 42px; border-radius: 50%;
+      border: none; background: rgba(255,255,255,.18); color: #fff;
+      font-size: 19px; cursor: pointer; backdrop-filter: blur(4px);
+      display: none;
+    }
+    body.racing .topbtn { display: block; }
+    #btn-pause { right: 12px; }
+    #btn-mute { right: 62px; }
+    #btn-cam { right: 112px; }
+    #btn-reset { right: 162px; }
+
+    /* ---------- Kontrol sentuh ---------- */
+    #touch { display: none; }
+    body.touch.racing #touch { display: block; }
+    .tbtn {
+      position: fixed; z-index: 4;
+      border-radius: 50%;
+      background: rgba(255,255,255,.16);
+      border: 2px solid rgba(255,255,255,.3);
+      color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: none; -webkit-tap-highlight-color: transparent;
+    }
+    .tbtn.active { background: rgba(255,255,255,.42); }
+    #btn-left  { left: 16px; bottom: 22px; width: 84px; height: 84px; font-size: 32px; }
+    #btn-right { left: 116px; bottom: 22px; width: 84px; height: 84px; font-size: 32px; }
+    #btn-gas {
+      right: 16px; bottom: 22px; width: 84px; height: 110px; border-radius: 42px;
+      font-size: 30px; background: rgba(80,220,100,.22); border-color: rgba(80,220,100,.5);
+    }
+    #btn-brake {
+      right: 116px; bottom: 22px; width: 70px; height: 90px; border-radius: 36px;
+      font-size: 24px; background: rgba(240,80,80,.2); border-color: rgba(240,80,80,.45);
+    }
+    #btn-nitro {
+      right: 26px; bottom: 148px; width: 62px; height: 62px; font-size: 26px;
+      background: rgba(88,196,255,.22); border-color: rgba(88,196,255,.55);
+    }
+
+    /* ---------- Overlay awal ---------- */
     #overlay {
-      position: fixed; inset: 0; z-index: 10;
+      position: fixed; inset: 0; z-index: 20;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 14px; text-align: center; cursor: pointer;
       background: linear-gradient(160deg, #0d1b2a 0%, #1b263b 55%, #415a77 100%);
       color: #fff;
     }
-    #overlay h1 {
-      font-size: clamp(30px, 7vw, 56px); font-style: italic; letter-spacing: 2px;
+    #overlay h1, .logo {
+      font-size: clamp(30px, 7vw, 56px); font-style: italic; letter-spacing: 2px; font-weight: 900;
       background: linear-gradient(90deg, #ff5f4d, #ffd166);
       -webkit-background-clip: text; background-clip: text; color: transparent;
     }
@@ -52,58 +127,121 @@
       background: #ff5f4d; font-weight: 700;
       animation: pulse 1.4s ease-in-out infinite;
     }
+    #overlay .go.loading { background: #46586e; animation: none; }
     #overlay .hint { font-size: 13px; opacity: .75; line-height: 1.8; }
     @keyframes pulse { 50% { transform: scale(1.07); } }
     #overlay.hidden { display: none; }
 
-    #touch { display: none; }
-    body.touch #touch { display: block; }
-    .tbtn {
-      position: fixed; bottom: 24px;
-      width: 76px; height: 76px; border-radius: 50%;
-      background: rgba(255,255,255,.18);
-      border: 2px solid rgba(255,255,255,.35);
-      color: #fff; font-size: 30px;
-      display: flex; align-items: center; justify-content: center;
-      touch-action: none; -webkit-tap-highlight-color: transparent;
+    /* ---------- Menu ---------- */
+    #menu {
+      position: fixed; inset: 0; z-index: 10; display: none;
+      align-items: center; justify-content: center;
+      background: linear-gradient(160deg, rgba(13,27,42,.94), rgba(27,38,59,.94));
+      color: #fff; overflow-y: auto; padding: 16px;
     }
-    .tbtn.active { background: rgba(255,255,255,.45); }
-    #btn-left  { left: 20px; }
-    #btn-right { left: 112px; }
-    #btn-brake { right: 112px; }
-    #btn-gas   { right: 20px; background: rgba(80,220,100,.25); border-color: rgba(80,220,100,.5); }
+    #menu .panel {
+      width: min(430px, 94vw); max-height: 92vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px; text-align: center;
+      padding: 10px 4px;
+    }
+    #menu h2 { font-style: italic; letter-spacing: 1px; }
+    #menu h3 { margin-top: 6px; font-size: 14px; opacity: .85; }
+    .mbtn {
+      padding: 13px 18px; border-radius: 12px; border: none; cursor: pointer;
+      background: rgba(255,255,255,.12); color: #fff; font-size: 16px; font-weight: 600;
+      transition: background .15s;
+    }
+    .mbtn:hover { background: rgba(255,255,255,.22); }
+    .mbtn.primary { background: #ff5f4d; }
+    .mbtn.primary:hover { background: #ff7a6a; }
+    .mrow { display: flex; gap: 10px; }
+    .mrow .mbtn { flex: 1; }
+    .daily {
+      background: rgba(255,209,102,.12); border: 1px solid rgba(255,209,102,.4);
+      border-radius: 12px; padding: 10px; font-size: 13.5px; line-height: 1.5;
+    }
+    .daily.done { border-color: rgba(80,220,100,.5); background: rgba(80,220,100,.1); }
+    .cards { display: flex; flex-direction: column; gap: 10px; }
+    .card {
+      display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+      padding: 13px 16px; border-radius: 12px; border: 2px solid transparent;
+      background: rgba(255,255,255,.1); color: #fff; cursor: pointer; font-size: 14px;
+      text-align: left;
+    }
+    .card b { font-size: 17px; }
+    .card:hover { background: rgba(255,255,255,.2); }
+    .card.selected { border-color: #ffd166; }
+    .card .targets { font-size: 12px; opacity: .75; }
+    .swatch { width: 38px; height: 14px; border-radius: 4px; display: inline-block; }
+    #menu label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14.5px; }
+    #menu input[type="range"] { flex: 1; max-width: 180px; }
+    #menu input[type="text"], #menu input:not([type]), #menu select {
+      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25);
+      color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 14px; max-width: 200px;
+    }
+    #menu .chk { justify-content: flex-start; }
+    .tabs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+    .tab {
+      padding: 7px 12px; border-radius: 999px; border: none; cursor: pointer;
+      background: rgba(255,255,255,.1); color: #fff; font-size: 12.5px;
+    }
+    .tab.on { background: #ff5f4d; }
+    table.lb { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    table.lb td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.1); text-align: left; }
+    table.lb td:first-child { width: 34px; opacity: .6; }
+    table.lb td:last-child { text-align: right; }
+    table.lb tr.me td { color: #ffd166; font-weight: 700; }
+    table.lb tr.good td { color: #7ae582; }
+    .achs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .ach {
+      display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 10px;
+      background: rgba(255,255,255,.06); font-size: 20px; opacity: .35; text-align: left;
+    }
+    .ach.on { opacity: 1; background: rgba(255,209,102,.12); }
+    .ach span { font-size: 11.5px; line-height: 1.3; }
+    .medal { font-size: 54px; }
+    .record { color: #ffd166; font-weight: 800; font-size: 18px; animation: pulse 1s infinite; }
+    .winbadge { font-size: 24px; font-weight: 800; color: #ffd166; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
 
   <div id="hud">
-    <div id="speed">0 <span>km/h</span></div>
-    <div id="laps">Lap: 0</div>
-    <div id="times">
-      Waktu: --:--.---<br />
-      Lap terakhir: --:--.---<br />
-      Lap terbaik: --:--.---
-    </div>
+    <div id="laps"></div>
+    <div id="times"></div>
+    <div id="position"></div>
+    <div id="wrongway"></div>
+    <div id="center-text"></div>
+    <div id="toast"></div>
+    <canvas id="speedo" width="150" height="150"></canvas>
+    <canvas id="minimap" width="130" height="130"></canvas>
+    <div id="nitro"><div id="nitro-fill"></div></div>
   </div>
 
-  <button id="btn-reset" title="Reset mobil (R)">&#10226;</button>
-  <button id="btn-mute" title="Suara nyala/mati">&#128266;</button>
-
-  <div id="overlay">
-    <h1>GASPOL RACING</h1>
-    <div class="go">MULAI &#127937;</div>
-    <div class="hint">
-      Desktop: WASD / panah &bull; Spasi = rem tangan &bull; R = reset<br />
-      HP: pakai tombol sentuh di layar
-    </div>
-  </div>
+  <button class="topbtn" id="btn-pause" title="Pause (Esc)">&#9208;</button>
+  <button class="topbtn" id="btn-mute" title="Suara">&#128266;</button>
+  <button class="topbtn" id="btn-cam" title="Kamera (C)">&#127909;</button>
+  <button class="topbtn" id="btn-reset" title="Reset mobil (R)">&#10226;</button>
 
   <div id="touch">
     <div class="tbtn" id="btn-left">&#9664;</div>
     <div class="tbtn" id="btn-right">&#9654;</div>
+    <div class="tbtn" id="btn-nitro">&#128293;</div>
     <div class="tbtn" id="btn-brake">&#9209;</div>
     <div class="tbtn" id="btn-gas">&#9650;</div>
+  </div>
+
+  <div id="menu"></div>
+
+  <div id="overlay">
+    <h1>GASPOL RACING</h1>
+    <div class="go loading" id="overlay-go">MEMUAT...</div>
+    <div class="hint">
+      Desktop: WASD / panah &bull; Shift = nitro &bull; Spasi = rem tangan<br />
+      C = kamera &bull; V = spion &bull; R = reset &bull; Esc = pause &bull; Stik/gamepad didukung<br />
+      HP: tombol sentuh / tilt (atur di Setelan)
+    </div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

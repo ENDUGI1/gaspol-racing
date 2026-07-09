@@ -1,68 +1,73 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Car } from './car';
-import { createTrack, ROAD_HALF_WIDTH } from './track';
-import { Input } from './input';
+import { Car, CARS, CarPreset } from './car';
+import { createTrack, TRACKS, TrackData, Cone, medalTargets, trackDataOf, getDailyChallenge } from './track';
+import { Input, isTouchDevice } from './input';
 import { LapTimer } from './lap';
-import { Hud } from './hud';
+import { Hud, MapDot } from './hud';
 import { GameAudio } from './audio';
+import { Menu, RaceMode, ResultData } from './menu';
+import { GhostRecorder, GhostPlayer } from './ghost';
+import { Bot, BOT_SKILLS } from './bots';
+import { ParticlePool, Rain } from './particles';
+import { SkidMarks } from './skidmarks';
+import {
+  settings, stats, progress, trackProgress, saveProgress, markStatsDirty,
+  unlockAchievement, onAchievement, dailySeed, todayStr, t,
+} from './config';
+import { submitTime, leaderboardAvailable } from './leaderboard';
+import { inject as injectAnalytics } from '@vercel/analytics';
 
-async function main() {
-  await RAPIER.init();
+if (import.meta.env.PROD) injectAnalytics();
 
-  // --- Renderer & scene ---
+const DEV = new URLSearchParams(location.search).has('dev');
+const FIXED_DT = 1 / 60;
+const RACE_LAPS = 3;
+const CAM_MODES = ['chase', 'near', 'hood', 'cockpit'] as const;
+
+type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused';
+
+interface Session {
+  world: RAPIER.World;
+  scene: THREE.Scene;
+  sun: THREE.DirectionalLight;
+  track: TrackData;
+  cones: Cone[];
+  car: Car;
+  bots: Bot[];
+  lapTimer: LapTimer;
+  ghostRec: GhostRecorder;
+  ghostPlayer: GhostPlayer | null;
+  smoke: ParticlePool;
+  dust: ParticlePool;
+  rain: Rain | null;
+  skids: SkidMarks;
+  mode: RaceMode;
+  trackId: string;
+  lapTimes: number[];
+  countdownEnd: number;
+  lastBeep: number;
+  finishStandings: ResultData['standings'];
+  finishAt: number;
+}
+
+async function boot() {
+  // --- Renderer & kamera (persisten antar sesi) ---
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 900);
+  const camTarget = new THREE.Vector3();
+  let camModeIdx = 0;
+  let shake = 0;
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x87ceeb);
-  scene.fog = new THREE.Fog(0x87ceeb, 120, 320);
-
-  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 700);
-
-  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x3d6b3d, 0.9);
-  scene.add(hemi);
-  // Matahari mengikuti mobil biar bayangan selalu tajam di sekitar pemain
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -45;
-  sun.shadow.camera.right = 45;
-  sun.shadow.camera.top = 45;
-  sun.shadow.camera.bottom = -45;
-  sun.shadow.camera.far = 200;
-  scene.add(sun, sun.target);
-
-  // --- Physics & dunia game ---
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  const track = createTrack(world, scene);
-  const car = new Car(world, scene, track);
-  const input = new Input(() => car.reset());
-  const lapTimer = new LapTimer(track);
-  const hud = new Hud();
-  const audio = new GameAudio();
-
-  // Hook debug (dipakai saat pengembangan saja)
-  const dbg = window as unknown as Record<string, unknown>;
-  dbg.__car = car;
-  dbg.__track = track;
-  dbg.__audio = audio;
-
-  // Layar pembuka: klik/ketuk untuk mulai (sekalian unlock audio browser)
-  const overlay = document.getElementById('overlay')!;
-  overlay.addEventListener('click', () => {
-    overlay.classList.add('hidden');
-    audio.start();
-  }, { once: true });
-
-  const muteBtn = document.getElementById('btn-mute')!;
-  muteBtn.addEventListener('click', () => {
-    muteBtn.innerHTML = audio.toggleMute() ? '&#128263;' : '&#128266;';
-  });
+  function applyQuality() {
+    const high = settings.quality === 'high';
+    renderer.shadowMap.enabled = high;
+    renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  applyQuality();
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -70,22 +75,268 @@ async function main() {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // --- Game loop dengan fixed timestep untuk fisika ---
-  const FIXED_DT = 1 / 60;
-  world.timestep = FIXED_DT;
+  const audio = new GameAudio();
+  const hud = new Hud();
+  onAchievement((text) => hud.showToast(text));
+
+  let state: GameState = 'boot';
+  let session: Session | null = null;
+  let nitroWasActive = false;
+  let wakeLock: { release(): Promise<void> } | null = null;
+
+  // --- Input ---
+  const input = new Input({
+    onReset: () => { if (state === 'racing' && session) session.car.reset(); },
+    onCamera: () => {
+      camModeIdx = (camModeIdx + 1) % CAM_MODES.length;
+      session?.car.setFirstPerson(CAM_MODES[camModeIdx] === 'cockpit');
+      hud.showToast(`🎥 ${t('camera')}: ${CAM_MODES[camModeIdx]}`);
+    },
+    onPause: () => {
+      if (state === 'racing') pauseGame();
+      else if (state === 'paused') resumeGame();
+    },
+  });
+
+  // --- Menu ---
+  const menu = new Menu({
+    onStart: (trackId, carId, mode) => startRace(trackId, carId, mode),
+    onResume: () => resumeGame(),
+    onQuit: () => quitToMenu(),
+    onSettingsChanged: () => { audio.applyVolumes(); applyQuality(); },
+  });
+
+  document.getElementById('btn-mute')!.addEventListener('click', function (this: HTMLElement) {
+    this.innerHTML = audio.toggleMute() ? '&#128263;' : '&#128266;';
+  });
+
+  // Pause otomatis kalau tab disembunyikan (kecuali mode dev)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'racing' && !DEV) pauseGame();
+  });
+
+  // --- Fisika siap -> overlay jadi tombol MULAI ---
+  await RAPIER.init();
+  const overlay = document.getElementById('overlay')!;
+  const overlayGo = document.getElementById('overlay-go')!;
+  overlayGo.textContent = 'MULAI 🏁';
+  overlayGo.classList.remove('loading');
+  overlay.addEventListener('click', () => {
+    overlay.classList.add('hidden');
+    audio.start();
+    audio.applyVolumes();
+    state = 'menu';
+    menu.showMain();
+  }, { once: true });
+
+  // ---------- Sesi balapan ----------
+  function buildScene(track: TrackDataDef): { scene: THREE.Scene; sun: THREE.DirectionalLight } {
+    const th = track.def.theme;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(th.sky);
+    scene.fog = new THREE.Fog(th.sky, th.fogFar * 0.4, th.fogFar);
+
+    scene.add(new THREE.HemisphereLight(0xcfe8ff, th.ground, 0.9));
+    const sun = new THREE.DirectionalLight(th.sunColor, th.rain ? 1.0 : 1.6);
+    sun.castShadow = settings.quality === 'high';
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -45;
+    sun.shadow.camera.right = 45;
+    sun.shadow.camera.top = 45;
+    sun.shadow.camera.bottom = -45;
+    sun.shadow.camera.far = 220;
+    scene.add(sun, sun.target);
+    return { scene, sun };
+  }
+  type TrackDataDef = TrackData;
+
+  function startRace(trackId: string, carId: string, mode: RaceMode) {
+    destroySession();
+    const def = TRACKS.find((d) => d.id === trackId)!;
+    const preset = CARS.find((c) => c.id === carId) ?? CARS[0];
+
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    world.timestep = FIXED_DT;
+    const tmp = buildScene(trackDataOf(def));
+    const { track, cones } = createTrack(world, tmp.scene, def);
+
+    const car = new Car(world, tmp.scene, track, preset,
+      mode === 'race' ? track.gridSlot(0) : undefined);
+    car.setFirstPerson(CAM_MODES[camModeIdx] === 'cockpit');
+
+    const bots: Bot[] = [];
+    if (mode === 'race') {
+      const others = CARS.filter((c) => c.id !== preset.id).concat(CARS);
+      for (let i = 0; i < 3; i++) {
+        bots.push(new Bot(world, tmp.scene, track, others[i % others.length], BOT_SKILLS[i % BOT_SKILLS.length], i + 1));
+      }
+    }
+
+    const lapTimer = new LapTimer(track);
+    const ghostRec = new GhostRecorder();
+    let ghostPlayer: GhostPlayer | null = null;
+    const saved = trackProgress(trackId);
+    if (mode === 'trial' && saved.ghost) ghostPlayer = new GhostPlayer(tmp.scene, saved.ghost);
+
+    session = {
+      world, scene: tmp.scene, sun: tmp.sun, track, cones, car, bots,
+      lapTimer, ghostRec, ghostPlayer,
+      smoke: new ParticlePool(tmp.scene, 0xdddddd, 0.9),
+      dust: new ParticlePool(tmp.scene, 0xa5885c, 0.8),
+      rain: def.theme.rain ? new Rain(tmp.scene) : null,
+      skids: new SkidMarks(tmp.scene),
+      mode, trackId, lapTimes: [],
+      countdownEnd: performance.now() + 3400,
+      lastBeep: 4,
+      finishStandings: undefined,
+      finishAt: 0,
+    };
+
+    lapTimer.onLapStart = (now) => { if (mode === 'trial') session!.ghostRec.start(now); };
+    lapTimer.onLapComplete = (ms) => onLapComplete(ms);
+
+    hud.setTrack(track);
+    document.body.classList.add('racing');
+    menu.hide();
+    input.enabled = false;
+    state = 'countdown';
+
+    // Tandai sirkuit pernah dimainkan (untuk achievement all_tracks)
+    trackProgress(trackId).played = true;
+    saveProgress();
+    if (TRACKS.every((d) => progress.tracks[d.id]?.played)) unlockAchievement('all_tracks');
+
+    // Kenyamanan HP: fullscreen + landscape + biarkan layar nyala
+    if (isTouchDevice()) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+      (navigator as unknown as { wakeLock?: { request(t: string): Promise<{ release(): Promise<void> }> } })
+        .wakeLock?.request('screen').then((wl) => { wakeLock = wl; }).catch(() => {});
+    }
+
+    // Posisi kamera awal
+    const fwd = car.forwardDir();
+    camera.position.copy(car.group.position).addScaledVector(fwd, -9).add(new THREE.Vector3(0, 4.5, 0));
+    camTarget.copy(car.group.position);
+  }
+
+  function onLapComplete(ms: number) {
+    if (!session) return;
+    stats.laps++;
+    markStatsDirty();
+    unlockAchievement('first_lap');
+    session.lapTimes.push(ms);
+
+    if (session.mode === 'trial') {
+      const tp = trackProgress(session.trackId);
+      const isRecord = !tp.bestMs || ms < tp.bestMs;
+      if (isRecord) {
+        tp.bestMs = ms;
+        tp.ghost = session.ghostRec.stop();
+        session.ghostPlayer?.dispose(session.scene);
+        session.ghostPlayer = new GhostPlayer(session.scene, tp.ghost);
+        hud.showToast(`⭐ ${t('new_record')} ${formatMs(ms)}`);
+        if (leaderboardAvailable()) {
+          void submitTime(session.trackId, settings.playerName || 'Racer', ms).catch(() => {});
+        }
+      }
+      // Medali
+      const targets = medalTargets(session.track);
+      const medal = ms <= targets.gold ? 'gold' : ms <= targets.silver ? 'silver' : ms <= targets.bronze ? 'bronze' : null;
+      if (medal) {
+        const order = { gold: 3, silver: 2, bronze: 1 } as const;
+        if (!tp.medal || order[medal] > order[tp.medal]) {
+          tp.medal = medal;
+          hud.showToast(medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : '🥉');
+        }
+        if (medal === 'gold') unlockAchievement('gold_medal');
+      }
+      // Daily challenge
+      const daily = getDailyChallenge(dailySeed());
+      if (session.trackId === daily.def.id && ms <= daily.targetMs && progress.dailyDone !== todayStr()) {
+        progress.dailyDone = todayStr();
+        hud.showToast(`🔥 ${t('daily_challenge')} ✔`);
+      }
+      saveProgress();
+    } else if (session.lapTimer.lapCount >= RACE_LAPS) {
+      finishRace();
+    }
+  }
+
+  function finishRace() {
+    if (!session) return;
+    state = 'finished';
+    input.enabled = false;
+    session.finishAt = performance.now();
+
+    const playerProg = session.lapTimer.lapCount + session.track.progressOf(session.car.group.position);
+    const entries = [
+      { name: settings.playerName || t('you'), you: true, prog: playerProg + 100, finished: true }, // player finis duluan dari sudut pandangnya
+      ...session.bots.map((b, i) => ({
+        name: `Bot ${['Rio', 'Sena', 'Dika'][i] ?? i + 1}`,
+        you: false,
+        prog: b.totalProgress(),
+        finished: b.laps >= RACE_LAPS,
+      })),
+    ].sort((a, b) => b.prog - a.prog);
+    session.finishStandings = entries.map(({ name, you, finished }) => ({ name, you, finished }));
+
+    const playerWon = entries[0]?.you === true;
+    if (playerWon) {
+      stats.racesWon++;
+      markStatsDirty();
+      unlockAchievement('race_win');
+    }
+    hud.showCenterText(t('finish'));
+    setTimeout(() => {
+      hud.showCenterText('');
+      menu.showResults({
+        mode: 'race',
+        trackId: session!.trackId,
+        lapTimes: session!.lapTimes,
+        newRecord: false,
+        medal: null,
+        standings: session!.finishStandings,
+        playerWon,
+      });
+    }, 1800);
+  }
+
+  function destroySession() {
+    if (!session) return;
+    session.world.free();
+    session = null;
+  }
+
+  function quitToMenu() {
+    destroySession();
+    document.body.classList.remove('racing');
+    hud.showCenterText('');
+    state = 'menu';
+    input.enabled = false;
+    void wakeLock?.release().catch(() => {});
+    wakeLock = null;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }
+
+  function pauseGame() {
+    if (state !== 'racing') return;
+    state = 'paused';
+    menu.showPause();
+  }
+
+  function resumeGame() {
+    if (state !== 'paused') return;
+    state = 'racing';
+    menu.hide();
+  }
+
+  // ---------- Game loop ----------
   let accumulator = 0;
   let lastTime = performance.now();
-  const camTarget = car.group.position.clone();
-  const sunOffset = new THREE.Vector3(40, 55, 15);
 
-  // Posisikan kamera awal di belakang mobil
-  camera.position.copy(car.group.position)
-    .addScaledVector(car.forwardDir(), -9)
-    .add(new THREE.Vector3(0, 4.5, 0));
-
-  // Kalau tab tersembunyi, rAF berhenti — pakai timer supaya simulasi tetap jalan
   function schedule() {
-    if (document.hidden) setTimeout(() => loop(performance.now()), 1000 / 60);
+    if (document.hidden && DEV) setTimeout(() => loop(performance.now()), 1000 / 60);
     else requestAnimationFrame(loop);
   }
 
@@ -93,42 +344,210 @@ async function main() {
     schedule();
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
-
-    const onGrass = track.distToCenter(car.group.position) > ROAD_HALF_WIDTH + 0.3;
-
-    accumulator += dt;
-    while (accumulator >= FIXED_DT) {
-      car.update(FIXED_DT, input.get(), onGrass);
-      world.step();
-      accumulator -= FIXED_DT;
+    if (!session || state === 'paused' || state === 'menu' || state === 'boot') {
+      if (session) renderer.render(session.scene, camera);
+      return;
     }
 
-    car.syncVisuals(dt);
-    lapTimer.update(car.group.position, now);
-    hud.update(car.speedKmh(), lapTimer);
-    audio.updateEngine(car.speedKmh(), car.throttleNow);
+    const s = session;
+    const simActive = state === 'racing' || state === 'finished' || state === 'countdown';
 
-    // Matahari & bayangan mengikuti mobil
-    sun.position.copy(car.group.position).add(sunOffset);
-    sun.target.position.copy(car.group.position);
+    // Countdown
+    if (state === 'countdown') {
+      const remain = Math.max(0, s.countdownEnd - now);
+      const num = Math.ceil(remain / 1000);
+      if (num !== s.lastBeep) {
+        s.lastBeep = num;
+        audio.beep(num === 0);
+        if (navigator.vibrate && num > 0) navigator.vibrate(30);
+      }
+      hud.showCenterText(num > 0 ? String(num) : t('countdown_go'));
+      if (remain <= 0) {
+        state = 'racing';
+        input.enabled = true;
+        setTimeout(() => hud.showCenterText(''), 800);
+      }
+    }
 
-    // Kamera chase: di belakang mobil (pakai yaw saja biar nggak ikut oleng)
-    const fwd = car.forwardDir();
-    fwd.y = 0;
-    if (fwd.lengthSq() > 0.001) fwd.normalize();
-    const desired = car.group.position.clone()
-      .addScaledVector(fwd, -9)
-      .add(new THREE.Vector3(0, 4.5, 0));
-    const k = 1 - Math.exp(-4 * dt);
-    camera.position.lerp(desired, k);
-    camTarget.lerp(car.group.position.clone().add(new THREE.Vector3(0, 1.5, 0)), k * 1.5);
-    camera.lookAt(camTarget);
+    // --- Fisika fixed timestep ---
+    const surfacePlayer = {
+      onGrass: !s.track.isOnRoad(s.car.group.position),
+      gripMul: s.track.def.theme.gripMul,
+    };
+    if (simActive) {
+      accumulator += dt;
+      while (accumulator >= FIXED_DT) {
+        const inp = input.get();
+        s.car.update(FIXED_DT, inp, surfacePlayer);
+        for (const b of s.bots) {
+          b.update(FIXED_DT, { onGrass: !s.track.isOnRoad(b.car.group.position), gripMul: s.track.def.theme.gripMul }, state === 'racing' || state === 'finished');
+        }
+        s.world.step();
+        s.car.postPhysics();
+        for (const b of s.bots) b.car.postPhysics();
+        accumulator -= FIXED_DT;
+      }
+    }
 
-    renderer.render(scene, camera);
+    // --- Interpolasi visual (fix getar) ---
+    const alpha = accumulator / FIXED_DT;
+    s.car.visualSync(alpha, dt);
+    for (const b of s.bots) b.car.visualSync(alpha, dt);
+    for (const c of s.cones) {
+      const p = c.body.translation();
+      const q = c.body.rotation();
+      c.mesh.position.set(p.x, p.y, p.z);
+      c.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+    }
+
+    const speedKmh = s.car.speedKmh();
+    const { gear, rpm } = s.car.gearInfo();
+
+    if (state === 'racing') {
+      s.lapTimer.update(s.car.group.position, now, speedKmh / 3.6, dt);
+      s.ghostRec.sample(s.car, now);
+      s.ghostPlayer?.update(s.lapTimer.started ? s.lapTimer.current : 0);
+
+      // Statistik & achievements
+      stats.distanceM += (speedKmh / 3.6) * dt;
+      stats.playMs += dt * 1000;
+      if (speedKmh > stats.topSpeedKmh) stats.topSpeedKmh = speedKmh;
+      markStatsDirty();
+      if (speedKmh >= 120) unlockAchievement('speed_120');
+      if (stats.distanceM >= 100_000) unlockAchievement('dist_100km');
+      if (s.car.driftTime > 3) unlockAchievement('drift_3s');
+      if (s.car.nitroActive && !nitroWasActive) {
+        stats.nitroUses++;
+        if (stats.nitroUses >= 10) unlockAchievement('nitro_10');
+      }
+      nitroWasActive = s.car.nitroActive;
+    }
+
+    // --- Efek: decit, asap, debu, skid, tabrakan ---
+    const slip = Math.abs(s.car.lateralSlip());
+    const drifting = slip > 4 && speedKmh > 25;
+    audio.setScreech(!surfacePlayer.onGrass && slip > 3 ? Math.min(1, (slip - 3) / 6) : 0);
+    audio.updateEngine(rpm, s.car.throttleNow, s.car.nitroActive);
+
+    if (simActive) {
+      const velDir = new THREE.Vector3(s.car.body.linvel().x, 0, s.car.body.linvel().z);
+      if (drifting && !surfacePlayer.onGrass) {
+        for (const side of [0, 1] as const) {
+          const wp = s.car.rearWheelWorld(side);
+          if (Math.random() < dt * 45) s.smoke.emit(wp, 0.35, 1.4);
+          s.skids.stamp(wp, velDir);
+        }
+      }
+      if (surfacePlayer.onGrass && speedKmh > 25) {
+        for (const side of [0, 1] as const) {
+          if (Math.random() < dt * 30) s.dust.emit(s.car.rearWheelWorld(side), 0.5, 1.0);
+        }
+      }
+      s.smoke.update(dt);
+      s.dust.update(dt);
+      s.rain?.update(dt, camera.position);
+
+      const crash = s.car.consumeCrash();
+      if (crash > 0) {
+        audio.crash(crash);
+        navigator.vibrate?.(Math.round(crash * 90));
+        if (!settings.reduceFx) shake = Math.min(0.5, crash * 0.5);
+      }
+    }
+
+    // --- HUD ---
+    let posText: string | null = null;
+    if (s.mode === 'race') {
+      const playerProg = s.lapTimer.lapCount + s.track.progressOf(s.car.group.position);
+      const rank = 1 + s.bots.filter((b) => b.totalProgress() > playerProg).length;
+      posText = `P${rank}/${s.bots.length + 1}`;
+    }
+    const dots: MapDot[] = [
+      { pos: s.car.group.position, color: '#ff5f4d' },
+      ...s.bots.map((b) => ({ pos: b.car.group.position, color: '#ffffff' })),
+    ];
+    if (s.ghostPlayer?.group.visible) dots.push({ pos: s.ghostPlayer.group.position, color: '#58c4ff' });
+    hud.update(
+      speedKmh, gear, s.lapTimer,
+      s.mode === 'race' ? RACE_LAPS : null,
+      posText, s.car.nitroCharge, s.car.nitroActive, dots
+    );
+
+    // --- Kamera ---
+    updateCamera(dt, speedKmh);
+
+    // Matahari mengikuti mobil
+    s.sun.position.copy(s.car.group.position).add(new THREE.Vector3(40, 55, 15));
+    s.sun.target.position.copy(s.car.group.position);
+
+    renderer.render(s.scene, camera);
   }
+
+  function updateCamera(dt: number, speedKmh: number) {
+    const s = session!;
+    const mode = CAM_MODES[camModeIdx];
+    const lookBack = input.get().lookBack;
+    const carPos = s.car.group.position;
+    const carQuat = s.car.group.quaternion;
+
+    if (mode === 'hood' || mode === 'cockpit') {
+      // Kokpit: posisi kursi kanan (setir kanan ala Indonesia)
+      const local = mode === 'hood' ? new THREE.Vector3(0, 0.85, 1.25) : new THREE.Vector3(-0.35, 1.0, -0.45);
+      camera.position.copy(local.applyQuaternion(carQuat).add(carPos));
+      const ahead = new THREE.Vector3(0, 0.8, lookBack ? -30 : 30).applyQuaternion(carQuat).add(carPos);
+      camera.lookAt(ahead);
+    } else {
+      const dist = mode === 'near' ? 6.2 : 9;
+      const height = mode === 'near' ? 3.1 : 4.5;
+      const fwd = s.car.forwardDir();
+      fwd.y = 0;
+      if (fwd.lengthSq() > 0.001) fwd.normalize();
+      const dir = lookBack ? 1 : -1;
+      const desired = carPos.clone().addScaledVector(fwd, dir * dist).add(new THREE.Vector3(0, height, 0));
+      const k = 1 - Math.exp(-4.5 * dt);
+      camera.position.lerp(desired, k);
+      camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.5, 0)), Math.min(1, k * 1.5));
+      camera.lookAt(camTarget);
+    }
+
+    // Guncangan tabrakan
+    if (shake > 0.001) {
+      camera.position.x += (Math.random() - 0.5) * shake;
+      camera.position.y += (Math.random() - 0.5) * shake;
+      shake *= Math.exp(-6 * dt);
+    }
+
+    // FOV dinamis: makin ngebut makin lebar
+    const targetFov = settings.reduceFx
+      ? 65
+      : 65 + Math.min(1, speedKmh / 130) * 12 + (session!.car.nitroActive ? 6 : 0);
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  // Hook debug (dev)
+  if (DEV) {
+    const dbg = window as unknown as Record<string, unknown>;
+    dbg.__game = {
+      get session() { return session; },
+      get state() { return state; },
+      startRace, quitToMenu,
+      input,
+    };
+  }
+
   schedule();
 }
 
-main().catch((err) => {
+function formatMs(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.${String(Math.floor(ms % 1000)).padStart(3, '0')}`;
+}
+
+boot().catch((err) => {
   console.error('Gagal memulai game:', err);
+  const go = document.getElementById('overlay-go');
+  if (go) go.textContent = '⚠ Error: ' + (err as Error).message;
 });

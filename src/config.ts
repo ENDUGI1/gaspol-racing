@@ -1,0 +1,200 @@
+// Penyimpanan terpusat: setelan, statistik, progres pemain + kamus bahasa (ID/EN).
+// Semua persist ke localStorage.
+
+// ---------- Setelan ----------
+export interface Settings {
+  controls: 'buttons' | 'tilt';
+  quality: 'high' | 'low';
+  music: number; // 0..1
+  sfx: number;   // 0..1
+  lang: 'id' | 'en';
+  reduceFx: boolean;
+  playerName: string;
+}
+
+const SETTINGS_KEY = 'gaspol-settings';
+const defaultSettings: Settings = {
+  controls: 'buttons',
+  quality: 'high',
+  music: 0.7,
+  sfx: 0.9,
+  lang: 'id',
+  reduceFx: false,
+  playerName: '',
+};
+
+export const settings: Settings = { ...defaultSettings, ...load(SETTINGS_KEY) };
+export function saveSettings() { save(SETTINGS_KEY, settings); }
+
+// ---------- Statistik ----------
+export interface Stats {
+  distanceM: number;
+  laps: number;
+  playMs: number;
+  topSpeedKmh: number;
+  nitroUses: number;
+  racesWon: number;
+}
+
+const STATS_KEY = 'gaspol-stats';
+export const stats: Stats = {
+  distanceM: 0, laps: 0, playMs: 0, topSpeedKmh: 0, nitroUses: 0, racesWon: 0,
+  ...load(STATS_KEY),
+};
+let statsDirty = false;
+export function markStatsDirty() { statsDirty = true; }
+export function flushStats() { if (statsDirty) { save(STATS_KEY, stats); statsDirty = false; } }
+setInterval(flushStats, 5000);
+
+// ---------- Progres (best lap, medali, ghost, mobil terpilih) ----------
+export interface GhostData { interval: number; frames: number[] } // [x,y,z,qx,qy,qz,qw] per frame
+export interface TrackProgress { bestMs?: number; medal?: 'gold' | 'silver' | 'bronze'; ghost?: GhostData; played?: boolean }
+export interface Progress {
+  car: string;
+  tracks: Record<string, TrackProgress>;
+  achievements: string[];
+  dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
+}
+
+const PROGRESS_KEY = 'gaspol-progress';
+export const progress: Progress = {
+  car: 'merah', tracks: {}, achievements: [], dailyDone: '',
+  ...load(PROGRESS_KEY),
+};
+export function saveProgress() { save(PROGRESS_KEY, progress); }
+export function trackProgress(trackId: string): TrackProgress {
+  if (!progress.tracks[trackId]) progress.tracks[trackId] = {};
+  return progress.tracks[trackId];
+}
+
+// ---------- Achievements ----------
+export const ACHIEVEMENTS: { id: string; icon: string }[] = [
+  { id: 'first_lap', icon: '🏁' },
+  { id: 'gold_medal', icon: '🥇' },
+  { id: 'race_win', icon: '🏆' },
+  { id: 'drift_3s', icon: '💨' },
+  { id: 'dist_100km', icon: '🛣️' },
+  { id: 'speed_120', icon: '⚡' },
+  { id: 'all_tracks', icon: '🗺️' },
+  { id: 'nitro_10', icon: '🔥' },
+];
+
+let achievementListener: ((text: string) => void) | null = null;
+export function onAchievement(fn: (text: string) => void) { achievementListener = fn; }
+export function unlockAchievement(id: string) {
+  if (progress.achievements.includes(id)) return;
+  progress.achievements.push(id);
+  saveProgress();
+  const a = ACHIEVEMENTS.find((x) => x.id === id);
+  achievementListener?.(`${a?.icon ?? '🏅'} ${t('ach_' + id)}`);
+}
+
+// ---------- Daily challenge ----------
+export function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** PRNG deterministik dari tanggal — daily challenge sama untuk semua orang di hari yang sama */
+export function dailySeed(): number {
+  let h = 0;
+  for (const c of todayStr()) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return Math.abs(h);
+}
+
+// ---------- i18n ----------
+type Dict = Record<string, { id: string; en: string }>;
+const dict: Dict = {
+  // Menu utama
+  play_timetrial: { id: 'TIME TRIAL', en: 'TIME TRIAL' },
+  play_race: { id: 'BALAPAN VS AI', en: 'RACE VS AI' },
+  garage: { id: 'GARASI', en: 'GARAGE' },
+  settings: { id: 'SETELAN', en: 'SETTINGS' },
+  scoreboard: { id: 'PAPAN SKOR', en: 'LEADERBOARD' },
+  statistics: { id: 'STATISTIK', en: 'STATISTICS' },
+  daily_challenge: { id: 'Tantangan Harian', en: 'Daily Challenge' },
+  daily_done: { id: 'SELESAI ✔', en: 'DONE ✔' },
+  daily_target: { id: 'Selesaikan 1 lap di {track} di bawah {time}', en: 'Finish 1 lap at {track} under {time}' },
+  tap_to_start: { id: 'Klik / ketuk untuk mulai', en: 'Click / tap to start' },
+  loading: { id: 'MEMUAT...', en: 'LOADING...' },
+  // Pilih sirkuit & mobil
+  pick_track: { id: 'PILIH SIRKUIT', en: 'SELECT TRACK' },
+  pick_car: { id: 'PILIH MOBIL', en: 'SELECT CAR' },
+  best: { id: 'Terbaik', en: 'Best' },
+  no_record: { id: 'belum ada', en: 'none yet' },
+  back: { id: 'KEMBALI', en: 'BACK' },
+  // Balapan
+  lap: { id: 'Lap', en: 'Lap' },
+  time: { id: 'Waktu', en: 'Time' },
+  last_lap: { id: 'Lap terakhir', en: 'Last lap' },
+  best_lap: { id: 'Lap terbaik', en: 'Best lap' },
+  position: { id: 'Posisi', en: 'Position' },
+  wrong_way: { id: '⚠ PUTAR BALIK!', en: '⚠ WRONG WAY!' },
+  new_record: { id: 'REKOR BARU!', en: 'NEW RECORD!' },
+  // Hasil
+  results: { id: 'HASIL', en: 'RESULTS' },
+  retry: { id: 'ULANGI', en: 'RETRY' },
+  to_menu: { id: 'MENU', en: 'MENU' },
+  you: { id: 'KAMU', en: 'YOU' },
+  finish: { id: 'FINISH!', en: 'FINISH!' },
+  dnf: { id: 'DNF', en: 'DNF' },
+  // Pause
+  paused: { id: 'JEDA', en: 'PAUSED' },
+  resume: { id: 'LANJUT', en: 'RESUME' },
+  // Setelan
+  set_controls: { id: 'Kontrol HP', en: 'Mobile controls' },
+  ctrl_buttons: { id: 'Tombol', en: 'Buttons' },
+  ctrl_tilt: { id: 'Miringkan HP (tilt)', en: 'Tilt device' },
+  set_quality: { id: 'Kualitas grafis', en: 'Graphics quality' },
+  q_high: { id: 'Tinggi', en: 'High' },
+  q_low: { id: 'Rendah (HP kentang)', en: 'Low (weak devices)' },
+  set_music: { id: 'Musik', en: 'Music' },
+  set_sfx: { id: 'Efek suara', en: 'Sound FX' },
+  set_lang: { id: 'Bahasa', en: 'Language' },
+  set_reduce_fx: { id: 'Kurangi efek kamera', en: 'Reduce camera effects' },
+  set_name: { id: 'Nama pemain', en: 'Player name' },
+  // Statistik
+  stat_distance: { id: 'Total jarak', en: 'Total distance' },
+  stat_laps: { id: 'Total lap', en: 'Total laps' },
+  stat_playtime: { id: 'Waktu main', en: 'Play time' },
+  stat_topspeed: { id: 'Kecepatan tertinggi', en: 'Top speed' },
+  stat_races_won: { id: 'Balapan dimenangkan', en: 'Races won' },
+  achievements_title: { id: 'PENCAPAIAN', en: 'ACHIEVEMENTS' },
+  // Achievements
+  ach_first_lap: { id: 'Lap Pertama — selesaikan 1 lap', en: 'First Lap — finish 1 lap' },
+  ach_gold_medal: { id: 'Emas! — raih medali emas', en: 'Gold! — earn a gold medal' },
+  ach_race_win: { id: 'Juara — menangkan balapan vs AI', en: 'Champion — win a race vs AI' },
+  ach_drift_3s: { id: 'Raja Drift — drift 3 detik nonstop', en: 'Drift King — drift 3s nonstop' },
+  ach_dist_100km: { id: 'Penjelajah — total 100 km', en: 'Explorer — 100 km total' },
+  ach_speed_120: { id: 'Ngebut — capai 120 km/h', en: 'Speedster — reach 120 km/h' },
+  ach_all_tracks: { id: 'Turis — main di semua sirkuit', en: 'Tourist — play all tracks' },
+  ach_nitro_10: { id: 'Pecandu Nitro — pakai nitro 10x', en: 'Nitro Addict — use nitro 10x' },
+  // Leaderboard
+  lb_local: { id: 'Lokal', en: 'Local' },
+  lb_global: { id: 'Global', en: 'Global' },
+  lb_submit: { id: 'KIRIM WAKTU', en: 'SUBMIT TIME' },
+  lb_empty: { id: 'Belum ada data', en: 'No entries yet' },
+  lb_offline: { id: 'Leaderboard global tidak tersedia', en: 'Global leaderboard unavailable' },
+  // Medali
+  medal_targets: { id: 'Target medali', en: 'Medal targets' },
+  // Kamera & tombol
+  camera: { id: 'Kamera', en: 'Camera' },
+  countdown_go: { id: 'GAS!', en: 'GO!' },
+};
+
+export function t(key: string, vars?: Record<string, string>): string {
+  const entry = dict[key];
+  let s = entry ? entry[settings.lang] : key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
+  return s;
+}
+
+// ---------- util localStorage ----------
+function load(key: string): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function save(key: string, val: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* storage penuh/di-block */ }
+}

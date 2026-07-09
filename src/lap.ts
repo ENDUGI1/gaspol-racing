@@ -1,18 +1,24 @@
 import * as THREE from 'three';
-import { TrackData, ROAD_HALF_WIDTH } from './track';
+import { TrackData } from './track';
 
 // Lap dihitung dari kemajuan (progress 0..1) sepanjang lintasan.
-// Harus melewati 3 checkpoint (25%, 50%, 75%) lalu melintasi finish (progress membungkus 0.9+ -> 0.1-).
+// Harus melewati 3 checkpoint (25%, 50%, 75%) lalu melintasi finish (wrap 0.9+ -> 0.1-).
 export class LapTimer {
   private checkpoints = [0.25, 0.5, 0.75];
   private passed = [false, false, false];
   private lapStart: number | null = null;
   private lastProgress = 0;
+  private wrongTime = 0;
 
   current = 0;
   last: number | null = null;
   best: number | null = null;
   lapCount = 0;
+  wrongWay = false;
+  /** Dipanggil saat lap sah selesai (ms) */
+  onLapComplete: ((ms: number) => void) | null = null;
+  /** Dipanggil saat lap baru dimulai */
+  onLapStart: ((now: number) => void) | null = null;
 
   constructor(private track: TrackData) {}
 
@@ -20,27 +26,45 @@ export class LapTimer {
     return this.lapStart !== null;
   }
 
-  update(pos: THREE.Vector3, now: number) {
+  restart() {
+    this.lapStart = null;
+    this.passed = [false, false, false];
+    this.current = 0;
+    this.last = null;
+    this.lapCount = 0;
+    this.wrongTime = 0;
+    this.wrongWay = false;
+  }
+
+  update(pos: THREE.Vector3, now: number, speed: number, dt: number) {
     if (this.lapStart !== null) this.current = now - this.lapStart;
 
-    // Terlalu jauh dari lintasan (mis. di luar dinding) -> abaikan
-    if (this.track.distToCenter(pos) > ROAD_HALF_WIDTH + 6) return;
+    if (this.track.distToCenter(pos) > this.track.halfWidth + 6) return;
 
     const t = this.track.progressOf(pos);
+
+    // Deteksi salah arah: progress terus menurun saat mobil bergerak
+    let d = t - this.lastProgress;
+    if (d > 0.5) d -= 1;
+    if (d < -0.5) d += 1;
+    if (d < -0.0004 && speed > 5) this.wrongTime += dt;
+    else if (d > 0.0004) this.wrongTime = 0;
+    this.wrongWay = this.wrongTime > 1.2;
 
     this.checkpoints.forEach((cp, i) => {
       if (Math.abs(t - cp) < 0.02) this.passed[i] = true;
     });
 
-    // Melintasi garis finish searah lintasan
     if (this.lastProgress > 0.9 && t < 0.1) {
       if (this.lapStart !== null && this.passed.every(Boolean)) {
         this.last = now - this.lapStart;
         this.best = this.best === null ? this.last : Math.min(this.best, this.last);
         this.lapCount++;
+        this.onLapComplete?.(this.last);
       }
-      this.lapStart = now; // mulai lap baru (atau lap pertama)
+      this.lapStart = now;
       this.passed = [false, false, false];
+      this.onLapStart?.(now);
     }
     this.lastProgress = t;
   }
