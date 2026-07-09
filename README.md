@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/ENDUGI1/gaspol-racing/actions/workflows/ci.yml/badge.svg)](https://github.com/ENDUGI1/gaspol-racing/actions)
 
+![Gameplay Gaspol Racing](public/gameplay.gif)
+
 Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **desktop maupun HP** tanpa install apa pun. Bisa juga di-install sebagai aplikasi (PWA) dan dimainkan offline.
 
 ## Fitur

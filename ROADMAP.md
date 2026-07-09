@@ -99,6 +99,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **CI GitHub Actions** — typecheck + build tiap push, badge di README
 - [ ] **Nama domain sendiri** — *manual: beli via Vercel dashboard*
 - [ ] **Error tracking (Sentry)** — *manual: butuh akun + DSN*
+- [x] **GIF gameplay** di README (juga ter-deploy di `/gameplay.gif` — bisa dipakai langsung di web porto)
 - [ ] **Rilis ke itch.io + share komunitas** — *manual*
 - [ ] **Monetisasi ringan** — *nanti kalau sudah ramai*
 
