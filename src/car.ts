@@ -55,6 +55,7 @@ export class Car {
   nitroCharge = 0;   // 0..1
   nitroActive = false;
   driftTime = 0;     // detik drift berkelanjutan
+  flippedTime = 0;   // detik dalam keadaan terbalik
 
   private wheelHolders: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
@@ -86,8 +87,9 @@ export class Car {
     this.body = world.createRigidBody(bodyDesc);
 
     const h = CFG.chassisHalf;
+    // Collider digeser ke bawah dikit -> titik berat rendah, susah terguling
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setDensity(CFG.density).setFriction(0.4),
+      RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setTranslation(0, -0.12, 0).setDensity(CFG.density).setFriction(0.4),
       this.body
     );
 
@@ -262,9 +264,9 @@ export class Car {
     this.controller.setWheelSteering(0, this.steer);
     this.controller.setWheelSteering(1, this.steer);
 
-    // Drift & nitro
+    // Drift & nitro (ambang dikalibrasi dari pengukuran: menikung normal ~0.5-1 m/s slip)
     const slip = Math.abs(this.lateralSlip());
-    const drifting = slip > 4 && speed > 8;
+    const drifting = slip > 1.8 && speed > 7;
     if (drifting) {
       this.driftTime += dt;
       this.nitroCharge = Math.min(1, this.nitroCharge + dt * 0.3);
@@ -305,9 +307,19 @@ export class Car {
       this.controller.setWheelFrictionSlip(i, frictionSlip);
     }
     if (input.handbrake) {
-      this.controller.setWheelBrake(2, CFG.handbrakeForce);
-      this.controller.setWheelBrake(3, CFG.handbrakeForce);
+      // Rem tangan ala drift: ban belakang melicin + rem sedang (bukan mengunci keras
+      // yang bikin mobil terguling)
+      this.controller.setWheelBrake(2, 8);
+      this.controller.setWheelBrake(3, 8);
+      this.controller.setWheelFrictionSlip(2, frictionSlip * 0.22);
+      this.controller.setWheelFrictionSlip(3, frictionSlip * 0.22);
     }
+
+    // Deteksi terbalik (untuk auto-reset)
+    const q = this.body.rotation();
+    const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+    if (upY < 0.25) this.flippedTime += dt;
+    else this.flippedTime = 0;
 
     this.controller.updateVehicle(dt);
   }

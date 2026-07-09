@@ -20,6 +20,7 @@ export class Input {
   private touch = { left: false, right: false, gas: false, brake: false, nitro: false };
   private tiltSteer = 0;
   private tiltActive = false;
+  private joySteer = 0;
   private prevPadButtons: boolean[] = [];
   private handlers: InputHandlers;
   enabled = true; // dimatikan saat countdown/menu
@@ -47,7 +48,9 @@ export class Input {
       this.bindTouch('btn-gas', 'gas');
       this.bindTouch('btn-brake', 'brake');
       this.bindTouch('btn-nitro', 'nitro');
+      this.bindJoystick();
     }
+    this.applyControlScheme();
 
     window.addEventListener('deviceorientation', (e) => {
       if (settings.controls !== 'tilt') return;
@@ -68,6 +71,45 @@ export class Input {
       try { return (await DOE.requestPermission()) === 'granted'; } catch { return false; }
     }
     return true;
+  }
+
+  /** Tampilkan kontrol kiri sesuai skema: tombol / joystick / tilt */
+  applyControlScheme() {
+    document.body.classList.toggle('joy', settings.controls === 'joystick');
+    document.body.classList.toggle('tilt', settings.controls === 'tilt');
+  }
+
+  /** Joystick analog: geser knob horizontal = steer analog */
+  private bindJoystick() {
+    const base = document.getElementById('joystick');
+    const knob = document.getElementById('joy-knob');
+    if (!base || !knob) return;
+    const RANGE = 44;
+    let activeId: number | null = null;
+
+    const move = (clientX: number) => {
+      const rect = base.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const dx = Math.max(-RANGE, Math.min(RANGE, clientX - cx));
+      knob.style.transform = `translateX(${dx}px)`;
+      this.joySteer = -dx / RANGE; // geser kanan = belok kanan (steer negatif)
+    };
+    const end = () => {
+      activeId = null;
+      knob.style.transform = 'translateX(0)';
+      this.joySteer = 0;
+    };
+    base.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      activeId = e.changedTouches[0].identifier;
+      move(e.changedTouches[0].clientX);
+    }, { passive: false });
+    base.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) if (t.identifier === activeId) move(t.clientX);
+    }, { passive: false });
+    base.addEventListener('touchend', end);
+    base.addEventListener('touchcancel', end);
   }
 
   private bindTouch(id: string, prop: keyof Input['touch']) {
@@ -107,6 +149,8 @@ export class Input {
     // Touch
     if (settings.controls === 'tilt' && this.tiltActive) {
       steer += this.tiltSteer;
+    } else if (settings.controls === 'joystick') {
+      steer += this.joySteer;
     } else {
       if (this.touch.left) steer += 1;
       if (this.touch.right) steer -= 1;

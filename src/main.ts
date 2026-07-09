@@ -12,10 +12,11 @@ import { Bot, BOT_SKILLS } from './bots';
 import { ParticlePool, Rain } from './particles';
 import { SkidMarks } from './skidmarks';
 import {
-  settings, stats, progress, trackProgress, saveProgress, markStatsDirty,
+  settings, saveSettings, stats, progress, trackProgress, saveProgress, markStatsDirty,
   unlockAchievement, onAchievement, dailySeed, todayStr, t,
 } from './config';
-import { submitTime, leaderboardAvailable } from './leaderboard';
+import { submitTime, fetchTopGhost, leaderboardAvailable } from './leaderboard';
+import type { GhostData } from './config';
 import { inject as injectAnalytics } from '@vercel/analytics';
 
 if (import.meta.env.PROD) injectAnalytics();
@@ -49,7 +50,16 @@ interface Session {
   lastBeep: number;
   finishStandings: ResultData['standings'];
   finishAt: number;
+  // Mode drift
+  driftScore: number;
+  driftComboTime: number;
+  driftIdle: number;
+  driftEnd: number;
+  ghostName: string | null;
 }
+
+const DRIFT_DURATION_MS = 120_000;
+const DRIFT_GRADES: [number, string][] = [[30000, 'S'], [16000, 'A'], [8000, 'B'], [3000, 'C'], [0, 'D']];
 
 async function boot() {
   // --- Renderer & kamera (persisten antar sesi) ---
@@ -101,9 +111,21 @@ async function boot() {
   // --- Menu ---
   const menu = new Menu({
     onStart: (trackId, carId, mode) => startRace(trackId, carId, mode),
+    onStartGhost: (trackId) => {
+      hud.showToast(t('ghost_loading'));
+      fetchTopGhost(trackId)
+        .then((entry) => {
+          if (entry?.ghost) {
+            startRace(trackId, progress.car, 'trial', { data: entry.ghost, name: entry.name });
+          } else {
+            hud.showToast(t('ghost_none'));
+          }
+        })
+        .catch(() => hud.showToast(t('lb_offline')));
+    },
     onResume: () => resumeGame(),
     onQuit: () => quitToMenu(),
-    onSettingsChanged: () => { audio.applyVolumes(); applyQuality(); },
+    onSettingsChanged: () => { audio.applyVolumes(); applyQuality(); input.applyControlScheme(); },
   });
 
   document.getElementById('btn-mute')!.addEventListener('click', function (this: HTMLElement) {
@@ -150,7 +172,7 @@ async function boot() {
   }
   type TrackDataDef = TrackData;
 
-  function startRace(trackId: string, carId: string, mode: RaceMode) {
+  function startRace(trackId: string, carId: string, mode: RaceMode, ghostOverride?: { data: GhostData; name: string }) {
     destroySession();
     const def = TRACKS.find((d) => d.id === trackId)!;
     const preset = CARS.find((c) => c.id === carId) ?? CARS[0];
@@ -176,7 +198,10 @@ async function boot() {
     const ghostRec = new GhostRecorder();
     let ghostPlayer: GhostPlayer | null = null;
     const saved = trackProgress(trackId);
-    if (mode === 'trial' && saved.ghost) ghostPlayer = new GhostPlayer(tmp.scene, saved.ghost);
+    if (mode === 'trial') {
+      if (ghostOverride) ghostPlayer = new GhostPlayer(tmp.scene, ghostOverride.data);
+      else if (saved.ghost) ghostPlayer = new GhostPlayer(tmp.scene, saved.ghost);
+    }
 
     session = {
       world, scene: tmp.scene, sun: tmp.sun, track, cones, car, bots,
@@ -190,7 +215,13 @@ async function boot() {
       lastBeep: 4,
       finishStandings: undefined,
       finishAt: 0,
+      driftScore: 0,
+      driftComboTime: 0,
+      driftIdle: 0,
+      driftEnd: 0,
+      ghostName: ghostOverride?.name ?? null,
     };
+    if (ghostOverride) hud.showToast(`👻 ${t('ghost_vs')} ${ghostOverride.name}`);
 
     lapTimer.onLapStart = (now) => { if (mode === 'trial') session!.ghostRec.start(now); };
     lapTimer.onLapComplete = (ms) => onLapComplete(ms);
@@ -237,7 +268,7 @@ async function boot() {
         session.ghostPlayer = new GhostPlayer(session.scene, tp.ghost);
         hud.showToast(`⭐ ${t('new_record')} ${formatMs(ms)}`);
         if (leaderboardAvailable()) {
-          void submitTime(session.trackId, settings.playerName || 'Racer', ms).catch(() => {});
+          void submitTime(session.trackId, settings.playerName || 'Racer', ms, tp.ghost).catch(() => {});
         }
       }
       // Medali
@@ -258,9 +289,30 @@ async function boot() {
         hud.showToast(`🔥 ${t('daily_challenge')} ✔`);
       }
       saveProgress();
-    } else if (session.lapTimer.lapCount >= RACE_LAPS) {
+    } else if (session.mode === 'race' && session.lapTimer.lapCount >= RACE_LAPS) {
       finishRace();
     }
+  }
+
+  function finishDrift() {
+    if (!session) return;
+    const s = session;
+    state = 'finished';
+    input.enabled = false;
+    const score = Math.round(s.driftScore);
+    const tp = trackProgress(s.trackId);
+    const best = Math.max(tp.bestDrift ?? 0, score);
+    tp.bestDrift = best;
+    saveProgress();
+    const grade = DRIFT_GRADES.find(([min]) => score >= min)?.[1] ?? 'D';
+    hud.showCenterText(`${t('grade')} ${grade}`);
+    setTimeout(() => {
+      hud.showCenterText('');
+      menu.showResults({
+        mode: 'drift', trackId: s.trackId, lapTimes: [], newRecord: score >= best && score > 0,
+        medal: null, driftScore: score, driftGrade: grade, driftBest: best,
+      });
+    }, 2600);
   }
 
   function finishRace() {
@@ -334,6 +386,13 @@ async function boot() {
   // ---------- Game loop ----------
   let accumulator = 0;
   let lastTime = performance.now();
+  let lastGear = 1;
+  let orbitAngle = 0;
+  let tutStep = 0;
+  let tutToastAt = 0;
+  let fpsSmooth = 60;
+  let lowFpsTime = 0;
+  let qualityAutoDone = false;
 
   function schedule() {
     if (document.hidden && DEV) setTimeout(() => loop(performance.now()), 1000 / 60);
@@ -365,6 +424,7 @@ async function boot() {
       if (remain <= 0) {
         state = 'racing';
         input.enabled = true;
+        if (s.mode === 'drift') s.driftEnd = now + DRIFT_DURATION_MS;
         setTimeout(() => hud.showCenterText(''), 800);
       }
     }
@@ -403,7 +463,18 @@ async function boot() {
     const speedKmh = s.car.speedKmh();
     const { gear, rpm } = s.car.gearInfo();
 
+    // Blip suara pindah gigi
+    if (gear !== lastGear) {
+      if (state === 'racing' && speedKmh > 10 && s.car.throttleNow > 0.2) audio.gearShift();
+      lastGear = gear;
+    }
+
     if (state === 'racing') {
+      // Auto-reset kalau mobil terbalik kelamaan
+      if (s.car.flippedTime > 2.5) {
+        s.car.reset();
+        hud.showToast('🔄');
+      }
       s.lapTimer.update(s.car.group.position, now, speedKmh / 3.6, dt);
       s.ghostRec.sample(s.car, now);
       s.ghostPlayer?.update(s.lapTimer.started ? s.lapTimer.current : 0);
@@ -421,12 +492,35 @@ async function boot() {
         if (stats.nitroUses >= 10) unlockAchievement('nitro_10');
       }
       nitroWasActive = s.car.nitroActive;
+
+      // Tutorial interaktif sekali saja (di time trial)
+      if (!progress.tutorialDone && s.mode === 'trial') {
+        const inpNow = input.get();
+        const steps: [string, boolean][] = [
+          ['tut_gas', speedKmh > 20],
+          ['tut_steer', Math.abs(inpNow.steer) > 0.3 && speedKmh > 10],
+          ['tut_handbrake', s.car.driftTime > 0.4],
+          ['tut_nitro', s.car.nitroActive],
+        ];
+        if (tutStep < steps.length && steps[tutStep][1]) {
+          tutStep++;
+          tutToastAt = 0;
+        }
+        if (tutStep >= steps.length) {
+          progress.tutorialDone = true;
+          saveProgress();
+          hud.showToast(t('tut_done'));
+        } else if (now - tutToastAt > 5000) {
+          hud.showToast(t(steps[tutStep][0]));
+          tutToastAt = now;
+        }
+      }
     }
 
     // --- Efek: decit, asap, debu, skid, tabrakan ---
     const slip = Math.abs(s.car.lateralSlip());
-    const drifting = slip > 4 && speedKmh > 25;
-    audio.setScreech(!surfacePlayer.onGrass && slip > 3 ? Math.min(1, (slip - 3) / 6) : 0);
+    const drifting = slip > 1.8 && speedKmh > 22;
+    audio.setScreech(!surfacePlayer.onGrass && slip > 1.4 ? Math.min(1, (slip - 1.4) / 3) : 0);
     audio.updateEngine(rpm, s.car.throttleNow, s.car.nitroActive);
 
     if (simActive) {
@@ -453,6 +547,21 @@ async function boot() {
         navigator.vibrate?.(Math.round(crash * 90));
         if (!settings.reduceFx) shake = Math.min(0.5, crash * 0.5);
       }
+
+      // Mode drift: skor = slip × kecepatan × combo; nabrak = combo hangus
+      if (s.mode === 'drift' && state === 'racing') {
+        if (drifting && !surfacePlayer.onGrass) {
+          s.driftComboTime += dt;
+          s.driftIdle = 0;
+          const combo = 1 + Math.min(4, s.driftComboTime * 0.7);
+          s.driftScore += slip * (speedKmh / 3.6) * dt * 10 * combo;
+        } else {
+          s.driftIdle += dt;
+          if (s.driftIdle > 1.2) s.driftComboTime = 0;
+        }
+        if (crash > 0.3) s.driftComboTime = 0;
+        if (s.driftEnd > 0 && now >= s.driftEnd) finishDrift();
+      }
     }
 
     // --- HUD ---
@@ -461,6 +570,10 @@ async function boot() {
       const playerProg = s.lapTimer.lapCount + s.track.progressOf(s.car.group.position);
       const rank = 1 + s.bots.filter((b) => b.totalProgress() > playerProg).length;
       posText = `P${rank}/${s.bots.length + 1}`;
+    } else if (s.mode === 'drift') {
+      const left = s.driftEnd > 0 ? Math.max(0, s.driftEnd - now) : DRIFT_DURATION_MS;
+      const combo = 1 + Math.min(4, s.driftComboTime * 0.7);
+      posText = `💨 ${Math.round(s.driftScore).toLocaleString('id')} ×${combo.toFixed(1)} ⏱${Math.ceil(left / 1000)}`;
     }
     const dots: MapDot[] = [
       { pos: s.car.group.position, color: '#ff5f4d' },
@@ -472,6 +585,19 @@ async function boot() {
       s.mode === 'race' ? RACE_LAPS : null,
       posText, s.car.nitroCharge, s.car.nitroActive, dots
     );
+
+    // Auto-turunkan kualitas grafis kalau FPS rendah berkepanjangan
+    fpsSmooth = fpsSmooth * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    if (settings.quality === 'high' && !qualityAutoDone && state === 'racing') {
+      lowFpsTime = fpsSmooth < 38 ? lowFpsTime + dt : 0;
+      if (lowFpsTime > 6) {
+        qualityAutoDone = true;
+        settings.quality = 'low';
+        saveSettings();
+        applyQuality();
+        hud.showToast(t('quality_auto'));
+      }
+    }
 
     // --- Kamera ---
     updateCamera(dt, speedKmh);
@@ -489,6 +615,19 @@ async function boot() {
     const lookBack = input.get().lookBack;
     const carPos = s.car.group.position;
     const carQuat = s.car.group.quaternion;
+
+    // Replay sinematik: kamera drone mengorbit mobil setelah finish
+    if (state === 'finished') {
+      orbitAngle += dt * 0.45;
+      const desired = new THREE.Vector3(
+        carPos.x + Math.cos(orbitAngle) * 11,
+        carPos.y + 5.5,
+        carPos.z + Math.sin(orbitAngle) * 11
+      );
+      camera.position.lerp(desired, Math.min(1, dt * 2.5));
+      camera.lookAt(carPos);
+      return;
+    }
 
     if (mode === 'hood' || mode === 'cockpit') {
       // Kokpit: posisi kursi kanan (setir kanan ala Indonesia)

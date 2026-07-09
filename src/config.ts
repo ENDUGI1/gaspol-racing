@@ -3,7 +3,7 @@
 
 // ---------- Setelan ----------
 export interface Settings {
-  controls: 'buttons' | 'tilt';
+  controls: 'buttons' | 'tilt' | 'joystick';
   quality: 'high' | 'low';
   music: number; // 0..1
   sfx: number;   // 0..1
@@ -48,17 +48,24 @@ setInterval(flushStats, 5000);
 
 // ---------- Progres (best lap, medali, ghost, mobil terpilih) ----------
 export interface GhostData { interval: number; frames: number[] } // [x,y,z,qx,qy,qz,qw] per frame
-export interface TrackProgress { bestMs?: number; medal?: 'gold' | 'silver' | 'bronze'; ghost?: GhostData; played?: boolean }
+export interface TrackProgress {
+  bestMs?: number;
+  medal?: 'gold' | 'silver' | 'bronze';
+  ghost?: GhostData;
+  played?: boolean;
+  bestDrift?: number;
+}
 export interface Progress {
   car: string;
   tracks: Record<string, TrackProgress>;
   achievements: string[];
   dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
+  tutorialDone: boolean;
 }
 
 const PROGRESS_KEY = 'gaspol-progress';
 export const progress: Progress = {
-  car: 'merah', tracks: {}, achievements: [], dailyDone: '',
+  car: 'merah', tracks: {}, achievements: [], dailyDone: '', tutorialDone: false,
   ...load(PROGRESS_KEY),
 };
 export function saveProgress() { save(PROGRESS_KEY, progress); }
@@ -179,6 +186,27 @@ const dict: Dict = {
   // Kamera & tombol
   camera: { id: 'Kamera', en: 'Camera' },
   countdown_go: { id: 'GAS!', en: 'GO!' },
+  // Mode drift
+  play_drift: { id: 'MODE DRIFT', en: 'DRIFT MODE' },
+  drift_score: { id: 'Skor Drift', en: 'Drift Score' },
+  drift_best: { id: 'Skor terbaik', en: 'Best score' },
+  time_left: { id: 'Sisa waktu', en: 'Time left' },
+  grade: { id: 'Grade', en: 'Grade' },
+  // Kontrol
+  ctrl_joystick: { id: 'Joystick analog', en: 'Analog joystick' },
+  // Ghost global
+  ghost_record: { id: '👻 LAWAN JUARA DUNIA', en: '👻 RACE WORLD RECORD' },
+  ghost_loading: { id: 'Mengunduh ghost juara...', en: 'Downloading champion ghost...' },
+  ghost_none: { id: 'Belum ada ghost juara di sirkuit ini', en: 'No champion ghost on this track yet' },
+  ghost_vs: { id: 'Lawan ghost', en: 'Racing ghost of' },
+  // Tutorial
+  tut_gas: { id: '💡 Tekan W / ▲ untuk gas!', en: '💡 Press W / ▲ to accelerate!' },
+  tut_steer: { id: '💡 Belok pakai A-D / ◀ ▶', en: '💡 Steer with A-D / ◀ ▶' },
+  tut_handbrake: { id: '💡 Tahan SPASI di tikungan buat drift!', en: '💡 Hold SPACE in corners to drift!' },
+  tut_nitro: { id: '💡 Drift mengisi nitro — tekan SHIFT / 🔥!', en: '💡 Drifting fills nitro — press SHIFT / 🔥!' },
+  tut_done: { id: '🎓 Tutorial selesai, gaspol!', en: '🎓 Tutorial done, full throttle!' },
+  // Lain-lain
+  quality_auto: { id: '⚙️ Grafis diturunkan otomatis biar tetap lancar', en: '⚙️ Graphics auto-lowered to stay smooth' },
 };
 
 export function t(key: string, vars?: Record<string, string>): string {

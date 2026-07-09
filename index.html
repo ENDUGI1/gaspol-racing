@@ -46,6 +46,7 @@
     }
     #center-text.big { font-size: 92px; }
     #toast {
+      position: fixed; z-index: 30; color: #fff;
       bottom: 210px; left: 50%; transform: translateX(-50%);
       background: rgba(13,27,42,.85); padding: 10px 22px; border-radius: 999px;
       font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .3s;
@@ -108,6 +109,22 @@
       right: 26px; bottom: 148px; width: 62px; height: 62px; font-size: 26px;
       background: rgba(88,196,255,.22); border-color: rgba(88,196,255,.55);
     }
+
+    /* Joystick analog (opsi di Setelan) */
+    #joystick {
+      display: none; position: fixed; left: 24px; bottom: 26px; z-index: 4;
+      width: 130px; height: 130px; border-radius: 50%;
+      background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.25);
+      touch-action: none;
+    }
+    #joy-knob {
+      position: absolute; left: 50%; top: 50%; width: 60px; height: 60px;
+      margin: -30px 0 0 -30px; border-radius: 50%;
+      background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.5);
+    }
+    body.touch.racing.joy #joystick { display: block; }
+    body.joy #btn-left, body.joy #btn-right,
+    body.tilt #btn-left, body.tilt #btn-right { display: none !important; }
 
     /* ---------- Overlay awal ---------- */
     #overlay {
@@ -213,7 +230,6 @@
     <div id="position"></div>
     <div id="wrongway"></div>
     <div id="center-text"></div>
-    <div id="toast"></div>
     <canvas id="speedo" width="150" height="150"></canvas>
     <canvas id="minimap" width="130" height="130"></canvas>
     <div id="nitro"><div id="nitro-fill"></div></div>
@@ -227,12 +243,15 @@
   <div id="touch">
     <div class="tbtn" id="btn-left">&#9664;</div>
     <div class="tbtn" id="btn-right">&#9654;</div>
+    <div id="joystick"><div id="joy-knob"></div></div>
     <div class="tbtn" id="btn-nitro">&#128293;</div>
     <div class="tbtn" id="btn-brake">&#9209;</div>
     <div class="tbtn" id="btn-gas">&#9650;</div>
   </div>
 
   <div id="menu"></div>
+  <!-- Toast di luar #hud biar tetap tampil di layar menu -->
+  <div id="toast"></div>
 
   <div id="overlay">
     <h1>GASPOL RACING</h1>

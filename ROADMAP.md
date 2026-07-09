@@ -12,6 +12,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Pause otomatis** saat tab/aplikasi tidak aktif (nonaktif di mode `?dev` untuk keperluan testing)
 - [x] **Loading screen** — tombol MULAI baru aktif setelah WASM Rapier siap
 - [x] **Setelan kualitas grafis** — Tinggi/Rendah (bayangan + pixel ratio) di menu Setelan
+- [x] **Auto-deteksi FPS** — kualitas otomatis turun kalau FPS < 38 selama 6 detik
 
 ## 🎮 Fase 1 — Feel & Feedback
 
@@ -27,7 +28,8 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 - [x] **Main menu proper** — logo, Time Trial / Balapan / Garasi / Setelan / Papan Skor / Statistik
 - [x] **Tombol HP redesign** — pedal gas/rem lebih besar, tombol nitro, opsi **tilt (gyroscope)** di Setelan
-- [ ] Joystick analog & posisi tombol bisa digeser — *backlog*
+- [x] **Joystick analog** — opsi ketiga di Setelan (tombol / joystick / tilt)
+- [ ] Posisi & ukuran tombol bisa digeser — *backlog*
 - [x] **Countdown 3-2-1-GO!** dengan beep + mobil terkunci
 - [x] **Papan hasil lap** — tabel waktu + delta ke lap terbaik (mode race: klasemen)
 - [x] **Minimap** — bentuk sirkuit + titik pemain/bot/ghost
@@ -39,7 +41,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Kamera FPP kokpit** — setir kanan (ala Indonesia) + dashboard, setir ikut berputar
 - [x] **Multi-mode kamera** (tombol `C`): chase jauh → chase dekat → hood → kokpit
 - [x] **Spion / look-back** — tahan `V`
-- [ ] **Kamera replay sinematik** setelah finish — *backlog*
+- [x] **Kamera replay sinematik** — drone mengorbit mobil setelah finish
 
 ## 🏁 Fase 4 — Gameplay
 
@@ -54,7 +56,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 - [x] **Leaderboard global** — top 50 per sirkuit, auto-submit saat rekor baru
 - [x] **Anti-cheat dasar** — constraint di database (waktu 15–600 detik, RLS insert-only)
-- [ ] **Ghost pemain lain** — *backlog (payload besar, perlu kompresi)*
+- [x] **Ghost pemain lain** — tombol "👻 Lawan Juara Dunia" di Papan Skor: unduh ghost pemegang rekor #1 dan balapan lawan dia
 
 ## ✨ Fase 6 — Grafis Lanjutan
 
@@ -68,7 +70,9 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Achievements** — 8 pencapaian + toast + halaman koleksi
 - [x] **Daily challenge** — sirkuit + target waktu deterministik dari tanggal
 - [x] **Statistik pemain** — jarak, lap, waktu main, top speed, balapan menang
-- [ ] Mode drift berskor, checkpoint rush, sistem lisensi, tutorial interaktif — *backlog*
+- [x] **Mode Drift berskor** — combo multiplier, grade D–S, timer 2 menit, skor terbaik per sirkuit
+- [x] **Tutorial interaktif** — hint bertahap saat pertama main (gas → belok → drift → nitro)
+- [ ] Checkpoint rush, sistem lisensi — *backlog*
 
 ## 📲 Fase 8 — Platform & Kenyamanan
 
@@ -85,7 +89,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Cuaca hujan** di Pegunungan — partikel hujan, aspal licin (grip 0.72), aspal mengkilap
 - [x] **Ramp lompatan** di Pantai Sunset
 - [x] **Kerucut lalu lintas fisik** — dynamic body, terpental saat ditabrak
-- [x] **Fake gearbox 5-speed** — pitch mesin naik-turun per gear + indikator G1–G5
+- [x] **Fake gearbox 5-speed** — pitch mesin naik-turun per gear + indikator G1–G5 + blip suara pindah gigi
 - [ ] Kerusakan visual bodi, sorak penonton — *backlog*
 
 ## 💼 Fase 10 — Rilis & Bisnis

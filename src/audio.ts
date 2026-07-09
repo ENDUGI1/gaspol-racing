@@ -169,6 +169,30 @@ export class GameAudio {
     src.start();
   }
 
+  /** Blip pindah gigi: gain mesin dip sesaat + klik pendek */
+  gearShift() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const cur = Math.max(0.02, this.engineGain.gain.value);
+    this.engineGain.gain.cancelScheduledValues(t);
+    this.engineGain.gain.setValueAtTime(cur, t);
+    this.engineGain.gain.linearRampToValueAtTime(cur * 0.25, t + 0.05);
+    this.engineGain.gain.linearRampToValueAtTime(cur, t + 0.16);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(90, t + 0.08);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+
   /** Beep countdown: rendah 3x, tinggi saat GO */
   beep(final: boolean) {
     if (!this.ctx) return;

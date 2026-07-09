@@ -8,7 +8,7 @@ import {
 import { fetchTop, leaderboardAvailable } from './leaderboard';
 import { Input } from './input';
 
-export type RaceMode = 'trial' | 'race';
+export type RaceMode = 'trial' | 'race' | 'drift';
 
 export interface ResultData {
   mode: RaceMode;
@@ -18,10 +18,14 @@ export interface ResultData {
   medal: 'gold' | 'silver' | 'bronze' | null;
   standings?: { name: string; you: boolean; finished: boolean }[];
   playerWon?: boolean;
+  driftScore?: number;
+  driftGrade?: string;
+  driftBest?: number;
 }
 
 export interface MenuCallbacks {
   onStart: (trackId: string, carId: string, mode: RaceMode) => void;
+  onStartGhost: (trackId: string) => void;
   onResume: () => void;
   onQuit: () => void;
   onSettingsChanged: () => void;
@@ -60,6 +64,7 @@ export class Menu {
       </div>
       <button class="mbtn primary" data-act="trial">🏁 ${t('play_timetrial')}</button>
       <button class="mbtn primary" data-act="race">🏆 ${t('play_race')}</button>
+      <button class="mbtn primary" data-act="drift">💨 ${t('play_drift')}</button>
       <div class="mrow">
         <button class="mbtn" data-act="garage">🚗 ${t('garage')}</button>
         <button class="mbtn" data-act="settings">⚙️ ${t('settings')}</button>
@@ -72,6 +77,7 @@ export class Menu {
     this.bind({
       trial: () => this.showTracks('trial'),
       race: () => this.showTracks('race'),
+      drift: () => this.showTracks('drift'),
       garage: () => this.showGarage(),
       settings: () => this.showSettings(),
       scoreboard: () => this.showScoreboard(TRACKS[0].id),
@@ -83,11 +89,14 @@ export class Menu {
     const cards = TRACKS.map((def) => {
       const tp = progress.tracks[def.id] ?? {};
       const targets = medalTargets(trackDataOf(def));
+      const info = mode === 'drift'
+        ? `<span>${t('drift_best')}: ${tp.bestDrift ? tp.bestDrift.toLocaleString('id') : t('no_record')}</span>`
+        : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? MEDAL_ICON[tp.medal] : ''}</span>
+           <span class="targets">🥇${fmtShort(targets.gold)} 🥈${fmtShort(targets.silver)} 🥉${fmtShort(targets.bronze)}</span>`;
       return `
         <button class="card" data-track="${def.id}">
           <b>${def.name}</b>
-          <span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? MEDAL_ICON[tp.medal] : ''}</span>
-          <span class="targets">🥇${fmtShort(targets.gold)} 🥈${fmtShort(targets.silver)} 🥉${fmtShort(targets.bronze)}</span>
+          ${info}
         </button>`;
     }).join('');
     this.show(`
@@ -130,6 +139,7 @@ export class Menu {
       <label>${t('set_controls')}
         <select id="s-controls">
           <option value="buttons" ${settings.controls === 'buttons' ? 'selected' : ''}>${t('ctrl_buttons')}</option>
+          <option value="joystick" ${settings.controls === 'joystick' ? 'selected' : ''}>${t('ctrl_joystick')}</option>
           <option value="tilt" ${settings.controls === 'tilt' ? 'selected' : ''}>${t('ctrl_tilt')}</option>
         </select>
       </label>
@@ -156,7 +166,7 @@ export class Menu {
     };
     on('s-name', 'change', (el) => { settings.playerName = el.value.trim(); });
     on('s-controls', 'change', (el) => {
-      settings.controls = el.value as 'buttons' | 'tilt';
+      settings.controls = el.value as 'buttons' | 'tilt' | 'joystick';
       if (settings.controls === 'tilt') void Input.requestTiltPermission();
     });
     on('s-quality', 'change', (el) => { settings.quality = el.value as 'high' | 'low'; });
@@ -181,12 +191,16 @@ export class Menu {
       <table class="lb">${localRow}</table>
       <h3>${t('lb_global')}</h3>
       <div id="lb-global"><i>${leaderboardAvailable() ? '...' : t('lb_offline')}</i></div>
+      ${leaderboardAvailable() ? `<button class="mbtn primary" data-act="ghost">${t('ghost_record')}</button>` : ''}
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `);
     this.el.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => this.showScoreboard(b.dataset.tab!))
     );
-    this.bind({ back: () => this.showMain() });
+    this.bind({
+      back: () => this.showMain(),
+      ghost: () => this.cb.onStartGhost(trackId),
+    });
     if (leaderboardAvailable()) {
       fetchTop(trackId).then((rows) => {
         const target = this.el.querySelector('#lb-global');
@@ -227,7 +241,12 @@ export class Menu {
   showResults(d: ResultData) {
     const def = TRACKS.find((x) => x.id === d.trackId)!;
     let body = '';
-    if (d.mode === 'race' && d.standings) {
+    if (d.mode === 'drift') {
+      body = `
+        <div class="medal">${d.driftGrade ?? ''}</div>
+        <div style="font-size:34px;font-weight:800">${(d.driftScore ?? 0).toLocaleString('id')}</div>
+        <div style="opacity:.8">${t('drift_best')}: ${(d.driftBest ?? 0).toLocaleString('id')}</div>`;
+    } else if (d.mode === 'race' && d.standings) {
       body = `<table class="lb">${d.standings.map((s, i) =>
         `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${s.finished ? t('finish') : t('dnf')}</td></tr>`).join('')}</table>`;
       if (d.playerWon) body = `<div class="winbadge">🏆 ${t('finish')}</div>` + body;
