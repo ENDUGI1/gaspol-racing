@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Gaspol Racing</title>
   <meta name="description" content="Game balap mobil 3D di browser — main langsung di HP atau desktop, gratis!" />
-  <meta name="theme-color" content="#0d1b2a" />
+  <meta name="theme-color" content="#0b1520" />
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <meta property="og:title" content="Gaspol Racing 🏁" />
@@ -13,74 +13,105 @@
   <meta property="og:type" content="website" />
   <meta property="og:image" content="/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&family=Titillium+Web:ital,wght@0,400;0,600;0,700;1,700&display=swap" rel="stylesheet" />
   <style>
+    :root {
+      --ink: #0b1520;          /* aspal malam */
+      --panel: #111f2e;
+      --line: rgba(255,255,255,.14);
+      --red: #ff4438;          /* merah livery */
+      --red-hot: #ff6a4d;
+      --amber: #ffd166;        /* kuning pit lane */
+      --cyan: #58c4ff;         /* nitro */
+      --text: #f4f7fb;
+      --muted: rgba(244,247,251,.72);
+      --display: 'Racing Sans One', 'Segoe UI', system-ui, sans-serif;
+      --body: 'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+      /* motif papan catur */
+      --checker: repeating-conic-gradient(#111 0% 25%, #f0f0f0 0% 50%);
+    }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       width: 100%; height: 100%;
       overflow: hidden;
       touch-action: none;
-      background: #0d1b2a;
-      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--ink);
+      font-family: var(--body);
+      color: var(--text);
       -webkit-user-select: none; user-select: none;
     }
     #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-    button { font-family: inherit; }
+    button { font-family: inherit; touch-action: manipulation; }
 
     /* ---------- HUD ---------- */
     #hud { display: none; }
     body.racing #hud { display: block; }
-    #hud > * { position: fixed; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-    #laps { top: 12px; left: 12px; font-size: 17px; font-weight: 700; }
-    #times { top: 36px; left: 12px; font-size: 12.5px; opacity: .9; line-height: 1.55; font-variant-numeric: tabular-nums; }
-    #position { top: 10px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 800; font-style: italic; }
+    #hud > * { position: fixed; color: var(--text); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+    #laps {
+      top: 10px; left: 12px; font-family: var(--display);
+      font-size: 19px; letter-spacing: .5px;
+    }
+    #times { top: 38px; left: 12px; font-size: 12.5px; opacity: .92; line-height: 1.55; font-variant-numeric: tabular-nums; }
+    #position {
+      top: 8px; left: 50%; transform: translateX(-50%) skewX(-6deg);
+      font-family: var(--display); font-size: 30px;
+      color: var(--amber);
+    }
     #wrongway {
       top: 20%; left: 50%; transform: translateX(-50%);
-      font-size: 26px; font-weight: 800; color: #ff5f4d;
+      font-family: var(--display); font-size: 27px; color: var(--red);
       animation: blink .5s steps(1) infinite; display: none;
     }
     @keyframes blink { 50% { opacity: .15; } }
     #center-text {
-      top: 34%; left: 50%; transform: translate(-50%, -50%);
-      font-size: 44px; font-weight: 900; font-style: italic; display: none;
-      -webkit-text-stroke: 1px rgba(0,0,0,.3);
+      top: 34%; left: 50%; transform: translate(-50%, -50%) skewX(-6deg);
+      font-family: var(--display); font-size: 48px; display: none;
+      color: var(--amber);
+      text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 6px 24px rgba(0,0,0,.4);
     }
-    #center-text.big { font-size: 92px; }
-    #toast {
-      position: fixed; z-index: 30; color: #fff;
-      bottom: 210px; left: 50%; transform: translateX(-50%);
-      background: rgba(13,27,42,.85); padding: 10px 22px; border-radius: 999px;
-      font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .3s;
-      pointer-events: none; white-space: nowrap;
-    }
-    #toast.show { opacity: 1; }
-    #speedo { bottom: 8px; left: 50%; transform: translateX(-50%); width: 150px; height: 150px; }
-    #minimap { top: 64px; right: 10px; width: 130px; height: 130px; opacity: .9; }
+    #center-text.big { font-size: 96px; }
+    #speedo { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); width: 150px; height: 150px; }
+    #minimap { position: fixed; top: 64px; right: 10px; width: 130px; height: 130px; opacity: .9; }
     #nitro {
-      bottom: 158px; left: 50%; transform: translateX(-50%);
-      width: 150px; height: 10px; border-radius: 999px;
-      background: rgba(255,255,255,.15); overflow: hidden;
-      border: 1px solid rgba(255,255,255,.25);
+      bottom: 158px; left: 50%; transform: translateX(-50%) skewX(-18deg);
+      width: 150px; height: 11px;
+      background: rgba(255,255,255,.14); overflow: hidden;
+      border: 1px solid var(--line);
     }
     #nitro-fill {
-      height: 100%; width: 0%; border-radius: 999px;
-      background: linear-gradient(90deg, #58c4ff, #9b5cff);
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--cyan), #9b5cff);
       transition: width .15s linear;
     }
-    #nitro-fill.burning { background: linear-gradient(90deg, #ffd166, #ff5f4d); }
+    #nitro-fill.burning { background: linear-gradient(90deg, var(--amber), var(--red)); }
+
+    #toast {
+      position: fixed; z-index: 30; color: var(--text);
+      bottom: 210px; left: 50%; transform: translateX(-50%);
+      background: rgba(11,21,32,.92); padding: 10px 24px;
+      border-left: 3px solid var(--amber);
+      font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .3s;
+      pointer-events: none; white-space: nowrap;
+      box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    }
+    #toast.show { opacity: 1; }
 
     /* ---------- Tombol kecil atas ---------- */
     .topbtn {
       position: fixed; top: 12px; z-index: 5;
-      width: 42px; height: 42px; border-radius: 50%;
-      border: none; background: rgba(255,255,255,.18); color: #fff;
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 1px solid var(--line); background: rgba(17,31,46,.7); color: var(--text);
       font-size: 19px; cursor: pointer; backdrop-filter: blur(4px);
-      display: none;
+      display: none; transition: transform .12s, background .12s;
     }
+    .topbtn:active { transform: scale(.92); background: rgba(255,255,255,.25); }
     body.racing .topbtn { display: block; }
     #btn-pause { right: 12px; }
-    #btn-mute { right: 62px; }
-    #btn-cam { right: 112px; }
-    #btn-reset { right: 162px; }
+    #btn-mute { right: 64px; }
+    #btn-cam { right: 116px; }
+    #btn-reset { right: 168px; }
 
     /* ---------- Kontrol sentuh ---------- */
     #touch { display: none; }
@@ -88,13 +119,15 @@
     .tbtn {
       position: fixed; z-index: 4;
       border-radius: 50%;
-      background: rgba(255,255,255,.16);
+      background: rgba(255,255,255,.14);
       border: 2px solid rgba(255,255,255,.3);
-      color: #fff;
+      color: var(--text);
       display: flex; align-items: center; justify-content: center;
       touch-action: none; -webkit-tap-highlight-color: transparent;
+      font-family: var(--display); letter-spacing: 1px;
+      transition: transform .08s;
     }
-    .tbtn.active { background: rgba(255,255,255,.42); }
+    .tbtn.active { background: rgba(255,255,255,.42); transform: scale(.95); }
     #btn-left  { left: 16px; bottom: 22px; width: 84px; height: 84px; font-size: 32px; }
     #btn-right { left: 116px; bottom: 22px; width: 84px; height: 84px; font-size: 32px; }
     #btn-gas {
@@ -105,15 +138,20 @@
       right: 116px; bottom: 22px; width: 70px; height: 90px; border-radius: 36px;
       font-size: 24px; background: rgba(240,80,80,.2); border-color: rgba(240,80,80,.45);
     }
+    #btn-drift {
+      right: 112px; bottom: 128px; width: 74px; height: 60px; border-radius: 30px;
+      font-size: 15px; background: rgba(255,209,102,.2); border-color: rgba(255,209,102,.55);
+      color: var(--amber);
+    }
     #btn-nitro {
-      right: 26px; bottom: 148px; width: 62px; height: 62px; font-size: 26px;
+      right: 24px; bottom: 148px; width: 64px; height: 64px; font-size: 26px;
       background: rgba(88,196,255,.22); border-color: rgba(88,196,255,.55);
     }
 
     /* Joystick analog (opsi di Setelan) */
     #joystick {
       display: none; position: fixed; left: 24px; bottom: 26px; z-index: 4;
-      width: 130px; height: 130px; border-radius: 50%;
+      width: 132px; height: 132px; border-radius: 50%;
       background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.25);
       touch-action: none;
     }
@@ -130,22 +168,47 @@
     #overlay {
       position: fixed; inset: 0; z-index: 20;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 14px; text-align: center; cursor: pointer;
-      background: linear-gradient(160deg, #0d1b2a 0%, #1b263b 55%, #415a77 100%);
-      color: #fff;
+      gap: 18px; text-align: center; cursor: pointer;
+      background:
+        linear-gradient(160deg, rgba(11,21,32,.92) 0%, rgba(17,31,46,.9) 60%, rgba(38,58,82,.88) 100%),
+        repeating-linear-gradient(105deg, transparent 0 42px, rgba(255,255,255,.05) 42px 44px);
+      color: var(--text);
+      overflow: hidden;
     }
+    /* speed lines melintas */
+    #overlay::before {
+      content: ''; position: absolute; inset: -50% -20%;
+      background: repeating-linear-gradient(105deg, transparent 0 90px, rgba(255,209,102,.08) 90px 96px, transparent 96px 200px);
+      animation: speedlines 3.2s linear infinite;
+      pointer-events: none;
+    }
+    /* strip papan catur bawah */
+    #overlay::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 34px;
+      background: var(--checker);
+      background-size: 34px 34px;
+      opacity: .85;
+    }
+    @keyframes speedlines { to { transform: translateX(-296px); } }
     #overlay h1, .logo {
-      font-size: clamp(30px, 7vw, 56px); font-style: italic; letter-spacing: 2px; font-weight: 900;
-      background: linear-gradient(90deg, #ff5f4d, #ffd166);
+      font-family: var(--display);
+      font-size: clamp(34px, 8vw, 64px); letter-spacing: 2px;
+      transform: skewX(-6deg);
+      background: linear-gradient(92deg, var(--red-hot) 10%, var(--amber) 90%);
       -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 4px 0 rgba(0,0,0,.35));
+      position: relative; z-index: 1;
     }
     #overlay .go {
-      font-size: 20px; padding: 12px 36px; border-radius: 999px;
-      background: #ff5f4d; font-weight: 700;
+      font-family: var(--display); font-size: 21px; letter-spacing: 1px;
+      padding: 14px 44px;
+      background: var(--red);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
       animation: pulse 1.4s ease-in-out infinite;
+      position: relative; z-index: 1;
     }
-    #overlay .go.loading { background: #46586e; animation: none; }
-    #overlay .hint { font-size: 13px; opacity: .75; line-height: 1.8; }
+    #overlay .go.loading { background: #35506b; animation: none; }
+    #overlay .hint { font-size: 13px; color: var(--muted); line-height: 1.8; position: relative; z-index: 1; }
     @keyframes pulse { 50% { transform: scale(1.07); } }
     #overlay.hidden { display: none; }
 
@@ -153,72 +216,103 @@
     #menu {
       position: fixed; inset: 0; z-index: 10; display: none;
       align-items: center; justify-content: center;
-      background: linear-gradient(160deg, rgba(13,27,42,.94), rgba(27,38,59,.94));
-      color: #fff; overflow-y: auto; padding: 16px;
+      background:
+        linear-gradient(160deg, rgba(11,21,32,.95), rgba(17,31,46,.95)),
+        repeating-linear-gradient(105deg, transparent 0 42px, rgba(255,255,255,.04) 42px 44px);
+      overflow-y: auto; padding: 16px;
     }
     #menu .panel {
-      width: min(430px, 94vw); max-height: 92vh; overflow-y: auto;
+      width: min(440px, 94vw); max-height: 92vh; overflow-y: auto;
       display: flex; flex-direction: column; gap: 10px; text-align: center;
-      padding: 10px 4px;
+      padding: 18px 14px 14px;
+      background: rgba(17,31,46,.55);
+      border: 1px solid var(--line);
+      border-top: none;
+      position: relative;
+      animation: panelIn .32s cubic-bezier(.2,.9,.3,1.2);
     }
-    #menu h2 { font-style: italic; letter-spacing: 1px; }
-    #menu h3 { margin-top: 6px; font-size: 14px; opacity: .85; }
+    /* strip papan catur di atas panel */
+    #menu .panel::before {
+      content: ''; position: sticky; top: 0; z-index: 2;
+      display: block; height: 12px; margin: -18px -14px 6px;
+      background: var(--checker);
+      background-size: 12px 12px;
+    }
+    @keyframes panelIn { from { opacity: 0; transform: translateY(26px); } }
+    #menu h2 {
+      font-family: var(--display); letter-spacing: 1.5px; font-weight: 400;
+      transform: skewX(-6deg); color: var(--amber);
+    }
+    #menu h3 { margin-top: 6px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
     .mbtn {
-      padding: 13px 18px; border-radius: 12px; border: none; cursor: pointer;
-      background: rgba(255,255,255,.12); color: #fff; font-size: 16px; font-weight: 600;
-      transition: background .15s;
+      padding: 13px 20px; border: none; cursor: pointer;
+      background: rgba(255,255,255,.1); color: var(--text);
+      font-size: 16px; font-weight: 700; font-style: italic; letter-spacing: .5px;
+      clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+      transition: background .15s, transform .1s;
+      position: relative;
     }
-    .mbtn:hover { background: rgba(255,255,255,.22); }
-    .mbtn.primary { background: #ff5f4d; }
-    .mbtn.primary:hover { background: #ff7a6a; }
+    .mbtn:hover { background: rgba(255,255,255,.2); }
+    .mbtn:active { transform: translateY(2px) scale(.99); }
+    .mbtn.primary { background: var(--red); }
+    .mbtn.primary:hover { background: var(--red-hot); }
     .mrow { display: flex; gap: 10px; }
     .mrow .mbtn { flex: 1; }
     .daily {
-      background: rgba(255,209,102,.12); border: 1px solid rgba(255,209,102,.4);
-      border-radius: 12px; padding: 10px; font-size: 13.5px; line-height: 1.5;
+      background: rgba(255,209,102,.1); border-left: 3px solid var(--amber);
+      padding: 10px 12px; font-size: 13.5px; line-height: 1.5; text-align: left;
     }
-    .daily.done { border-color: rgba(80,220,100,.5); background: rgba(80,220,100,.1); }
+    .daily.done { border-left-color: #50dc64; background: rgba(80,220,100,.1); }
     .cards { display: flex; flex-direction: column; gap: 10px; }
     .card {
       display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
-      padding: 13px 16px; border-radius: 12px; border: 2px solid transparent;
-      background: rgba(255,255,255,.1); color: #fff; cursor: pointer; font-size: 14px;
-      text-align: left;
+      padding: 13px 16px; border: 1px solid var(--line); border-left: 4px solid var(--red);
+      background: rgba(255,255,255,.07); color: var(--text); cursor: pointer; font-size: 14px;
+      text-align: left; transition: background .15s, transform .12s, border-color .15s;
     }
-    .card b { font-size: 17px; }
-    .card:hover { background: rgba(255,255,255,.2); }
-    .card.selected { border-color: #ffd166; }
-    .card .targets { font-size: 12px; opacity: .75; }
-    .swatch { width: 38px; height: 14px; border-radius: 4px; display: inline-block; }
+    .card b { font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: .5px; }
+    .card:hover { background: rgba(255,255,255,.16); transform: translateX(4px); }
+    .card:active { transform: translateX(4px) scale(.99); }
+    .card.selected { border-left-color: var(--amber); border-color: var(--amber); }
+    .card .targets { font-size: 12px; color: var(--muted); }
+    .swatch { width: 38px; height: 14px; display: inline-block; transform: skewX(-15deg); }
     #menu label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14.5px; }
-    #menu input[type="range"] { flex: 1; max-width: 180px; }
+    #menu input[type="range"] { flex: 1; max-width: 180px; accent-color: var(--red); }
     #menu input[type="text"], #menu input:not([type]), #menu select {
-      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25);
-      color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 14px; max-width: 200px;
+      background: rgba(255,255,255,.1); border: 1px solid var(--line);
+      color: var(--text); padding: 8px 10px; font-size: 14px; max-width: 200px;
+      font-family: var(--body);
     }
     #menu .chk { justify-content: flex-start; }
     .tabs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
     .tab {
-      padding: 7px 12px; border-radius: 999px; border: none; cursor: pointer;
-      background: rgba(255,255,255,.1); color: #fff; font-size: 12.5px;
+      padding: 7px 14px; border: 1px solid var(--line); cursor: pointer;
+      background: transparent; color: var(--text); font-size: 12.5px; font-weight: 600;
+      clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
     }
-    .tab.on { background: #ff5f4d; }
+    .tab.on { background: var(--red); border-color: var(--red); }
     table.lb { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-    table.lb td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.1); text-align: left; }
-    table.lb td:first-child { width: 34px; opacity: .6; }
+    table.lb td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.09); text-align: left; }
+    table.lb td:first-child { width: 34px; color: var(--muted); font-family: var(--display); }
     table.lb td:last-child { text-align: right; }
-    table.lb tr.me td { color: #ffd166; font-weight: 700; }
+    table.lb tr.me td { color: var(--amber); font-weight: 700; }
     table.lb tr.good td { color: #7ae582; }
     .achs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .ach {
-      display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 10px;
-      background: rgba(255,255,255,.06); font-size: 20px; opacity: .35; text-align: left;
+      display: flex; align-items: center; gap: 8px; padding: 8px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,.05); font-size: 20px; opacity: .35; text-align: left;
     }
-    .ach.on { opacity: 1; background: rgba(255,209,102,.12); }
+    .ach.on { opacity: 1; background: rgba(255,209,102,.1); border-color: rgba(255,209,102,.4); }
     .ach span { font-size: 11.5px; line-height: 1.3; }
-    .medal { font-size: 54px; }
-    .record { color: #ffd166; font-weight: 800; font-size: 18px; animation: pulse 1s infinite; }
-    .winbadge { font-size: 24px; font-weight: 800; color: #ffd166; }
+    .medal { font-size: 54px; font-family: var(--display); color: var(--amber); }
+    .record { color: var(--amber); font-family: var(--display); font-size: 19px; letter-spacing: 1px; animation: pulse 1s infinite; }
+    .winbadge { font-size: 24px; font-family: var(--display); color: var(--amber); }
+
+    @media (prefers-reduced-motion: reduce) {
+      #overlay::before, #overlay .go, .record, #menu .panel { animation: none !important; }
+      * { transition: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -245,6 +339,7 @@
     <div class="tbtn" id="btn-right">&#9654;</div>
     <div id="joystick"><div id="joy-knob"></div></div>
     <div class="tbtn" id="btn-nitro">&#128293;</div>
+    <div class="tbtn" id="btn-drift">DRIFT</div>
     <div class="tbtn" id="btn-brake">&#9209;</div>
     <div class="tbtn" id="btn-gas">&#9650;</div>
   </div>
@@ -257,9 +352,9 @@
     <h1>GASPOL RACING</h1>
     <div class="go loading" id="overlay-go">MEMUAT...</div>
     <div class="hint">
-      Desktop: WASD / panah &bull; Shift = nitro &bull; Spasi = rem tangan<br />
+      Desktop: WASD / panah &bull; Shift = nitro &bull; Spasi = rem tangan / drift<br />
       C = kamera &bull; V = spion &bull; R = reset &bull; Esc = pause &bull; Stik/gamepad didukung<br />
-      HP: tombol sentuh / tilt (atur di Setelan)
+      HP: tombol sentuh / joystick / tilt (atur di Setelan)
     </div>
   </div>
 

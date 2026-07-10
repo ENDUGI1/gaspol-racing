@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Car, CARS, CarPreset } from './car';
 import { createTrack, TRACKS, TrackData, Cone, medalTargets, trackDataOf, getDailyChallenge } from './track';
 import { Input, isTouchDevice } from './input';
@@ -56,6 +59,8 @@ interface Session {
   driftIdle: number;
   driftEnd: number;
   ghostName: string | null;
+  composer: EffectComposer | null;
+  lastCheer: number;
 }
 
 const DRIFT_DURATION_MS = 120_000;
@@ -83,6 +88,7 @@ async function boot() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    session?.composer?.setSize(window.innerWidth, window.innerHeight);
   });
 
   const audio = new GameAudio();
@@ -161,6 +167,8 @@ async function boot() {
     scene.add(new THREE.HemisphereLight(0xcfe8ff, th.ground, 0.9));
     const sun = new THREE.DirectionalLight(th.sunColor, th.rain ? 1.0 : 1.6);
     sun.castShadow = settings.quality === 'high';
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.5; // hindari shadow acne yang bikin permukaan kelihatan bergetar
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -45;
     sun.shadow.camera.right = 45;
@@ -220,7 +228,22 @@ async function boot() {
       driftIdle: 0,
       driftEnd: 0,
       ghostName: ghostOverride?.name ?? null,
+      composer: null,
+      lastCheer: 0,
     };
+
+    // Post-processing bloom (hanya kualitas Tinggi — hemat performa HP kentang)
+    if (settings.quality === 'high') {
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(tmp.scene, camera));
+      composer.addPass(new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.32,  // strength: halus, cuma bikin lampu & langit "bernafas"
+        0.5,   // radius
+        0.78   // threshold: hanya area terang
+      ));
+      session.composer = composer;
+    }
     if (ghostOverride) hud.showToast(`👻 ${t('ghost_vs')} ${ghostOverride.name}`);
 
     lapTimer.onLapStart = (now) => { if (mode === 'trial') session!.ghostRec.start(now); };
@@ -356,6 +379,7 @@ async function boot() {
 
   function destroySession() {
     if (!session) return;
+    session.composer?.dispose();
     session.world.free();
     session = null;
   }
@@ -404,7 +428,7 @@ async function boot() {
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
     if (!session || state === 'paused' || state === 'menu' || state === 'boot') {
-      if (session) renderer.render(session.scene, camera);
+      renderFrame();
       return;
     }
 
@@ -435,12 +459,18 @@ async function boot() {
       gripMul: s.track.def.theme.gripMul,
     };
     if (simActive) {
+      const playerProgress = s.lapTimer.lapCount + s.track.progressOf(s.car.group.position);
       accumulator += dt;
       while (accumulator >= FIXED_DT) {
         const inp = input.get();
         s.car.update(FIXED_DT, inp, surfacePlayer);
         for (const b of s.bots) {
-          b.update(FIXED_DT, { onGrass: !s.track.isOnRoad(b.car.group.position), gripMul: s.track.def.theme.gripMul }, state === 'racing' || state === 'finished');
+          b.update(
+            FIXED_DT,
+            { onGrass: !s.track.isOnRoad(b.car.group.position), gripMul: s.track.def.theme.gripMul },
+            state === 'racing' || state === 'finished',
+            playerProgress
+          );
         }
         s.world.step();
         s.car.postPhysics();
@@ -546,6 +576,14 @@ async function boot() {
         audio.crash(crash);
         navigator.vibrate?.(Math.round(crash * 90));
         if (!settings.reduceFx) shake = Math.min(0.5, crash * 0.5);
+        if (crash > 0.35) s.car.applyDamage(crash); // bodi penyok
+      }
+
+      // Sorak penonton saat melintas dekat tribun
+      if (state === 'racing' && now - s.lastCheer > 9000 && speedKmh > 20 &&
+          s.car.group.position.distanceTo(s.track.grandstandPos) < 26) {
+        s.lastCheer = now;
+        audio.crowdCheer();
       }
 
       // Mode drift: skor = slip × kecepatan × combo; nabrak = combo hangus
@@ -606,7 +644,13 @@ async function boot() {
     s.sun.position.copy(s.car.group.position).add(new THREE.Vector3(40, 55, 15));
     s.sun.target.position.copy(s.car.group.position);
 
-    renderer.render(s.scene, camera);
+    renderFrame();
+  }
+
+  function renderFrame() {
+    if (!session) return;
+    if (session.composer && settings.quality === 'high') session.composer.render();
+    else renderer.render(session.scene, camera);
   }
 
   function updateCamera(dt: number, speedKmh: number) {

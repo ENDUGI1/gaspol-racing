@@ -17,7 +17,7 @@ export interface InputHandlers {
 
 export class Input {
   private keys = new Set<string>();
-  private touch = { left: false, right: false, gas: false, brake: false, nitro: false };
+  private touch = { left: false, right: false, gas: false, brake: false, nitro: false, drift: false };
   private tiltSteer = 0;
   private tiltActive = false;
   private joySteer = 0;
@@ -41,15 +41,12 @@ export class Input {
     document.getElementById('btn-cam')?.addEventListener('click', handlers.onCamera);
     document.getElementById('btn-pause')?.addEventListener('click', handlers.onPause);
 
-    if (isTouchDevice()) {
-      document.body.classList.add('touch');
-      this.bindTouch('btn-left', 'left');
-      this.bindTouch('btn-right', 'right');
-      this.bindTouch('btn-gas', 'gas');
-      this.bindTouch('btn-brake', 'brake');
-      this.bindTouch('btn-nitro', 'nitro');
-      this.bindJoystick();
-    }
+    if (isTouchDevice()) document.body.classList.add('touch');
+    // Bind selalu (aman di desktop — event touch tidak akan pernah muncul)
+    this.bindTouchArea();
+    this.bindJoystick();
+    // Fallback mouse buat testing tombol sentuh di desktop
+    for (const [id, prop] of BUTTON_MAP) this.bindMouse(id, prop);
     this.applyControlScheme();
 
     window.addEventListener('deviceorientation', (e) => {
@@ -112,20 +109,53 @@ export class Input {
     base.addEventListener('touchcancel', end);
   }
 
-  private bindTouch(id: string, prop: keyof Input['touch']) {
+  /**
+   * Multi-touch terpusat: semua jari di-hit-test tiap event, jadi bisa
+   * menekan beberapa tombol sekaligus DAN menggeser jempol antar tombol
+   * (mis. dari gas ke DRIFT) tanpa harus angkat jari.
+   */
+  private bindTouchArea() {
+    const area = document.getElementById('touch');
+    if (!area) return;
+    const active = new Map<number, string | null>(); // touch id -> id tombol
+
+    const apply = () => {
+      const pressed = new Set(active.values());
+      for (const [id, prop] of BUTTON_MAP) {
+        const on = pressed.has(id);
+        this.touch[prop] = on;
+        document.getElementById(id)?.classList.toggle('active', on);
+      }
+    };
+    const hit = (x: number, y: number): string | null => {
+      const el = document.elementFromPoint(x, y);
+      const btn = el?.closest?.('.tbtn') as HTMLElement | null;
+      return btn?.id ?? null;
+    };
+    const onTouch = (e: TouchEvent) => {
+      if ((e.target as HTMLElement).closest?.('#joystick')) return; // joystick urus sendiri
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (e.type === 'touchend' || e.type === 'touchcancel') active.delete(t.identifier);
+        else active.set(t.identifier, hit(t.clientX, t.clientY));
+      }
+      apply();
+    };
+    for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
+      area.addEventListener(ev, onTouch, { passive: false });
+    }
+  }
+
+  private bindMouse(id: string, prop: keyof Input['touch']) {
     const el = document.getElementById(id);
     if (!el) return;
-    const set = (v: boolean) => (e: Event) => {
-      e.preventDefault();
+    const set = (v: boolean) => () => {
       this.touch[prop] = v;
       el.classList.toggle('active', v);
     };
-    el.addEventListener('touchstart', set(true), { passive: false });
-    el.addEventListener('touchend', set(false));
-    el.addEventListener('touchcancel', set(false));
-    // fallback mouse buat testing di desktop
     el.addEventListener('mousedown', set(true));
     el.addEventListener('mouseup', set(false));
+    el.addEventListener('mouseleave', set(false));
   }
 
   get(): InputState {
@@ -136,7 +166,7 @@ export class Input {
     let steer = 0;
     let throttle = 0;
     let brake = 0;
-    let handbrake = k.has('Space');
+    let handbrake = k.has('Space') || this.touch.drift;
     let nitro = k.has('ShiftLeft') || k.has('ShiftRight') || this.touch.nitro;
     const lookBack = k.has('KeyV');
 
@@ -195,3 +225,12 @@ export class Input {
 export function isTouchDevice(): boolean {
   return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 }
+
+const BUTTON_MAP: [string, keyof Input['touch']][] = [
+  ['btn-left', 'left'],
+  ['btn-right', 'right'],
+  ['btn-gas', 'gas'],
+  ['btn-brake', 'brake'],
+  ['btn-nitro', 'nitro'],
+  ['btn-drift', 'drift'],
+];

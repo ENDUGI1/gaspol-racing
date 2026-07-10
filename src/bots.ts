@@ -38,7 +38,11 @@ export class Bot {
     return this.laps + this.lastProgress;
   }
 
-  computeInput(): InputState {
+  /**
+   * @param rubberBand pengali kecepatan target dari rubber-banding
+   *   (>1 kalau ketinggalan dari pemain, <1 kalau terlalu jauh di depan)
+   */
+  computeInput(rubberBand: number): InputState {
     const p = this.car.group.position;
     const i = this.track.nearestIndex(p);
     const ahead = this.track.samples[(i + this.skill.lookahead) % this.N];
@@ -48,24 +52,33 @@ export class Bot {
     const dot = f.x * des.x + f.z * des.z;
     const err = Math.atan2(cross, dot);
 
-    // Rem menjelang tikungan tajam
-    const curvAhead = Math.abs(this.track.curvatureAt((i + this.skill.lookahead * 2) % this.N));
-    const targetSpeed = this.skill.topSpeed * (1 - Math.min(0.6, curvAhead * this.skill.cornerCaution));
+    // Rem menjelang tikungan tajam; lihat 2 titik ke depan biar antisipatif
+    const curvNear = Math.abs(this.track.curvatureAt((i + this.skill.lookahead) % this.N));
+    const curvFar = Math.abs(this.track.curvatureAt((i + this.skill.lookahead * 2) % this.N));
+    const curvAhead = Math.max(curvNear, curvFar * 0.7);
+    const targetSpeed = this.skill.topSpeed * rubberBand * (1 - Math.min(0.62, curvAhead * this.skill.cornerCaution));
     const speed = this.car.forwardSpeed();
 
     return {
-      steer: THREE.MathUtils.clamp(err * 2.2, -1, 1),
+      steer: THREE.MathUtils.clamp(err * 2.4, -1, 1),
       throttle: speed < targetSpeed ? 1 : 0,
-      brake: speed > targetSpeed + 4 ? 0.7 : 0,
+      brake: speed > targetSpeed + 3.5 ? 0.8 : 0,
       handbrake: false,
       nitro: false,
       lookBack: false,
     };
   }
 
-  /** Dipanggil tiap tick fisika */
-  update(dt: number, surface: Surface, racing: boolean) {
-    const input = racing ? this.computeInput() : { steer: 0, throttle: 0, brake: 1, handbrake: false, nitro: false, lookBack: false };
+  /** Dipanggil tiap tick fisika. playerProgress = progress total pemain (untuk rubber-banding) */
+  update(dt: number, surface: Surface, racing: boolean, playerProgress: number) {
+    // Rubber-banding: jaga balapan tetap seru — bot ketinggalan ngebut,
+    // bot kejauhan di depan sedikit ngendur
+    const gap = playerProgress - this.totalProgress(); // >0 = bot di belakang pemain
+    const rubberBand = THREE.MathUtils.clamp(1 + gap * 1.8, 0.88, 1.35);
+
+    const input = racing
+      ? this.computeInput(rubberBand)
+      : { steer: 0, throttle: 0, brake: 1, handbrake: false, nitro: false, lookBack: false };
     this.car.update(dt, input, surface);
 
     // Hitung lap
@@ -74,10 +87,10 @@ export class Bot {
     else if (this.lastProgress < 0.1 && prog > 0.9) this.laps = Math.max(0, this.laps - 1);
     this.lastProgress = prog;
 
-    // Anti-nyangkut: kalau diam kelamaan, reset ke lintasan
+    // Anti-nyangkut: kalau diam kelamaan (atau kebalik), reset ke lintasan
     if (racing && Math.abs(this.car.forwardSpeed()) < 1) {
       this.stuckTime += dt;
-      if (this.stuckTime > 3) {
+      if (this.stuckTime > 2.5) {
         this.car.reset();
         this.stuckTime = 0;
       }
@@ -87,8 +100,9 @@ export class Bot {
   }
 }
 
+// Kecepatan puncak bot 22-28 m/s (~80-100 km/h) — kompetitif untuk pemain manusia
 export const BOT_SKILLS: BotSkill[] = [
-  { topSpeed: 15, cornerCaution: 2.4, lookahead: 10 }, // santai
-  { topSpeed: 17.5, cornerCaution: 2.0, lookahead: 12 }, // sedang
-  { topSpeed: 20, cornerCaution: 1.6, lookahead: 14 }, // agresif
+  { topSpeed: 22, cornerCaution: 1.9, lookahead: 12 },  // Rio: hati-hati
+  { topSpeed: 25, cornerCaution: 1.6, lookahead: 14 },  // Sena: seimbang
+  { topSpeed: 28, cornerCaution: 1.35, lookahead: 16 }, // Dika: agresif
 ];

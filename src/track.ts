@@ -82,6 +82,7 @@ export class TrackData {
   startYaw: number;
   lapLength = 0;
   def: TrackDef;
+  grandstandPos = new THREE.Vector3(); // untuk trigger sorak penonton
 
   constructor(def: TrackDef) {
     this.def = def;
@@ -290,7 +291,9 @@ function buildWalls(track: TrackData, world: RAPIER.World, scene: THREE.Scene) {
         wallBody
       );
 
-      const g = new THREE.BoxGeometry(0.6, 1.0, halfLen * 2);
+      // Visual pakai panjang PAS (collider saja yang overlap) — kalau visual ikut
+      // memanjang, segmen bertumpuk dan z-fighting (kelihatan bergetar/kedip)
+      const g = new THREE.BoxGeometry(0.6, 1.0, Math.max(0.3, len - 0.04));
       g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(mx, 0.5, mz), q, new THREE.Vector3(1, 1, 1)));
       (alt++ % 2 === 0 ? wallGeosRed : wallGeosWhite).push(g);
     }
@@ -370,6 +373,7 @@ function buildGrandstand(track: TrackData, scene: THREE.Scene) {
   g.position.copy(base);
   g.rotation.y = yaw;
   scene.add(g);
+  track.grandstandPos.copy(base);
 }
 
 /** Ramp lompatan (statis) melintang di aspal */

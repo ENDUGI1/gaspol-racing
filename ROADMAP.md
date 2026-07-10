@@ -62,8 +62,8 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 - [x] **Kerbs merah-putih** di sisi dalam tikungan tajam (otomatis dari kelengkungan)
 - [x] **Tribun penonton + gapura start**
-- [ ] Model mobil GLB eksternal — *backlog (mobil prosedural sudah oke)*
-- [ ] Post-processing bloom — *backlog (hati-hati performa HP)*
+- [x] **Post-processing bloom** — UnrealBloomPass halus, hanya aktif di kualitas Tinggi
+- [ ] Model mobil GLB eksternal — *butuh file aset .glb (pilihan model + lisensi dari user); taruh di `public/models/` nanti tinggal di-wire*
 
 ## 🏆 Fase 7 — Mode & Progression
 
@@ -90,7 +90,8 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Ramp lompatan** di Pantai Sunset
 - [x] **Kerucut lalu lintas fisik** — dynamic body, terpental saat ditabrak
 - [x] **Fake gearbox 5-speed** — pitch mesin naik-turun per gear + indikator G1–G5 + blip suara pindah gigi
-- [ ] Kerusakan visual bodi, sorak penonton — *backlog*
+- [x] **Kerusakan visual bodi** — penyok kumulatif saat tabrakan keras, pulih saat reset
+- [x] **Sorak penonton** — swell suara kerumunan saat melintas dekat tribun
 
 ## 💼 Fase 10 — Rilis & Bisnis
 
@@ -105,4 +106,37 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 ---
 
-**Status:** Fase 0–10 inti sudah tuntas ✅ (item *backlog/manual* di atas menunggu giliran).
+## 🚀 v0.5+ — Rencana Berikutnya (dibuat 2026-07-10)
+
+> **Catatan istilah:** *backlog* = pekerjaan yang sengaja ditunda dan dicatat (bukan lupa/setengah jadi) —
+> antrian "nanti dikerjakan". *Manual* = butuh tindakan user (akun/biaya), bukan kode.
+
+### Prioritas tinggi (dampak terasa langsung)
+- [ ] **Kualifikasi & grid posisi** — lap kualifikasi menentukan posisi start balapan
+- [ ] **Pilihan jumlah lap & tingkat kesulitan AI** (Mudah/Sedang/Sulit) di layar pilih sirkuit
+- [ ] **Slipstream/drafting** — nempel di belakang lawan = tambahan kecepatan (racing 101)
+- [ ] **Mini hasil antar-lap** — banner delta waktu tiap lewat garis (ala F1: +0.42 / -0.15)
+- [ ] **Skybox & awan** — langit gradien + awan low-poly biar cakrawala nggak polos
+
+### Gameplay baru
+- [ ] **Checkpoint Rush** — mode arcade kejar gerbang waktu
+- [ ] **Sistem lisensi/karir** — tantangan berjenjang Rookie → Legend, buka mobil/sirkuit
+- [ ] **Mobil ke-4 & ke-5** — hyper (kencang, rapuh) & offroad (kebal rumput)
+- [ ] **Sirkuit malam** — lampu mobil fungsional + lampu jalan (bloom sudah siap!)
+- [ ] **Track editor sederhana** — pemain gambar titik kontrol, share via URL
+
+### Online & sosial
+- [ ] **Multiplayer realtime ringan** — 1v1 via WebRTC/Supabase Realtime (ambisius tapi keren)
+- [ ] **Duel ghost via link** — bagikan URL berisi ghost-mu, teman balapan lawan ghost itu
+- [ ] **Nama + negara di leaderboard** + moderasi kata kasar
+
+### Polesan
+- [ ] **Model mobil GLB** — kalau user siapkan file .glb (Kenney/Quaternius, CC0)
+- [ ] **Suara mesin beda per mobil** + suara lawan (doppler sederhana)
+- [ ] **Foto mode** — pause + kamera bebas + tombol unduh screenshot
+- [ ] **Posisi/ukuran tombol HP bisa digeser** di Setelan
+
+---
+
+**Status:** v0.4 — Fase 0–10 tuntas + bug dinding & drift HP diperbaiki, AI kompetitif
+(rubber-banding), bloom, bodi penyok, sorak penonton, UI restyle tema motorsport ✅

@@ -60,6 +60,9 @@ export class Car {
   private wheelHolders: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
   private cabinMesh!: THREE.Mesh;
+  private bodyMesh!: THREE.Mesh;
+  private bodyOrig!: Float32Array;
+  private damageLevel = 0;
   private wingMeshes: THREE.Object3D[] = [];
   private cockpitGroup!: THREE.Group;
   private steeringWheel!: THREE.Object3D;
@@ -130,10 +133,12 @@ export class Car {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.8 });
     const silverMat = new THREE.MeshStandardMaterial({ color: 0xb8b8c0, metalness: 0.8, roughness: 0.3 });
 
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8), bodyMat);
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8, 3, 2, 4), bodyMat);
     lower.position.y = -0.1;
     lower.castShadow = true;
     this.group.add(lower);
+    this.bodyMesh = lower;
+    this.bodyOrig = new Float32Array(lower.geometry.getAttribute('position').array);
 
     // Kabin meruncing ke atas (taper manual pada vertex atas)
     const cabinGeo = new THREE.BoxGeometry(1.5, 0.55, 1.9);
@@ -396,6 +401,7 @@ export class Car {
   }
 
   placeAt(pos: THREE.Vector3, yaw: number) {
+    this.repair();
     this.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -409,6 +415,34 @@ export class Car {
   }
 
   get steerAngle(): number { return this.steer; }
+
+  /** Kerusakan visual: bodi penyok acak saat tabrakan keras (kumulatif, maks 1.0) */
+  applyDamage(intensity: number) {
+    if (this.damageLevel >= 1) return;
+    this.damageLevel = Math.min(1, this.damageLevel + intensity * 0.45);
+    const attr = this.bodyMesh.geometry.getAttribute('position');
+    for (let i = 0; i < attr.count; i++) {
+      if (Math.random() > 0.18) continue;
+      attr.setXYZ(
+        i,
+        attr.getX(i) + (Math.random() - 0.5) * 0.13 * intensity,
+        attr.getY(i) + (Math.random() - 0.5) * 0.1 * intensity,
+        attr.getZ(i) + (Math.random() - 0.5) * 0.13 * intensity
+      );
+    }
+    attr.needsUpdate = true;
+    this.bodyMesh.geometry.computeVertexNormals();
+  }
+
+  /** Perbaiki bodi (dipanggil saat reset) */
+  repair() {
+    if (this.damageLevel === 0) return;
+    this.damageLevel = 0;
+    const attr = this.bodyMesh.geometry.getAttribute('position');
+    (attr.array as Float32Array).set(this.bodyOrig);
+    attr.needsUpdate = true;
+    this.bodyMesh.geometry.computeVertexNormals();
+  }
 
   /** Mode kamera kokpit: sembunyikan kabin/spoiler, tampilkan dashboard + setir */
   setFirstPerson(on: boolean) {

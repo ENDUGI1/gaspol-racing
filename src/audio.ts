@@ -169,6 +169,31 @@ export class GameAudio {
     src.start();
   }
 
+  /** Sorak penonton: swell noise ter-filter saat melewati tribun */
+  crowdCheer() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const dur = 1.8;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100;
+    bp.Q.value = 0.4;
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxBus);
+    src.start();
+  }
+
   /** Blip pindah gigi: gain mesin dip sesaat + klik pendek */
   gearShift() {
     if (!this.ctx) return;

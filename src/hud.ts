@@ -118,12 +118,12 @@ export class Hud {
     // Angka & gear
     c.fillStyle = '#ffffff';
     c.textAlign = 'center';
-    c.font = '700 26px system-ui, sans-serif';
+    c.font = '28px "Racing Sans One", system-ui, sans-serif';
     c.fillText(String(Math.round(kmh)), cx, cy - 16);
-    c.font = '11px system-ui, sans-serif';
+    c.font = '11px "Titillium Web", system-ui, sans-serif';
     c.fillStyle = 'rgba(255,255,255,0.7)';
     c.fillText('km/h', cx, cy - 2);
-    c.font = '700 16px system-ui, sans-serif';
+    c.font = '17px "Racing Sans One", system-ui, sans-serif';
     c.fillStyle = nitro ? '#58c4ff' : '#ffd166';
     c.fillText(`G${gear}`, cx, cy + 34);
   }
