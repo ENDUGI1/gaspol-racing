@@ -112,18 +112,18 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 > antrian "nanti dikerjakan". *Manual* = butuh tindakan user (akun/biaya), bukan kode.
 
 ### Prioritas tinggi (dampak terasa langsung)
-- [ ] **Kualifikasi & grid posisi** — lap kualifikasi menentukan posisi start balapan
-- [ ] **Pilihan jumlah lap & tingkat kesulitan AI** (Mudah/Sedang/Sulit) di layar pilih sirkuit
-- [ ] **Slipstream/drafting** — nempel di belakang lawan = tambahan kecepatan (racing 101)
-- [ ] **Mini hasil antar-lap** — banner delta waktu tiap lewat garis (ala F1: +0.42 / -0.15)
-- [ ] **Skybox & awan** — langit gradien + awan low-poly biar cakrawala nggak polos
+- [x] **Kualifikasi & grid posisi** — lap kualifikasi solo menentukan posisi start (opsional di setup)
+- [x] **Pilihan jumlah lap (1/3/5) & tingkat kesulitan AI** (Mudah/Sedang/Sulit) di layar setup balapan
+- [x] **Slipstream/drafting** — di belakang lawan (3–15 m, sejajar) = mesin +25%
+- [x] **Mini hasil antar-lap** — banner delta hijau/merah tiap lewat garis
+- [x] **Skybox & awan** — kubah langit gradient + awan low-poly (malam: bintang + bulan)
 
 ### Gameplay baru
-- [ ] **Checkpoint Rush** — mode arcade kejar gerbang waktu
-- [ ] **Sistem lisensi/karir** — tantangan berjenjang Rookie → Legend, buka mobil/sirkuit
-- [ ] **Mobil ke-4 & ke-5** — hyper (kencang, rapuh) & offroad (kebal rumput)
-- [ ] **Sirkuit malam** — lampu mobil fungsional + lampu jalan (bloom sudah siap!)
-- [ ] **Track editor sederhana** — pemain gambar titik kontrol, share via URL
+- [x] **Checkpoint Rush** — kejar gerbang menyala, +7 detik per gerbang, rekor per sirkuit
+- [x] **Sistem lisensi/karir** — Rookie → Pro → Legend, 3 tantangan per tier, dievaluasi otomatis
+- [x] **Mobil ke-4 & ke-5** — Hyper F1 (terkunci lisensi Pro) & Rajawali 4x4 offroad kebal rumput (terkunci Rookie)
+- [x] **Sirkuit malam "Neon Malam"** — headlight fungsional, lampu jalan glow, bintang & bulan
+- [x] **Track editor** — gambar titik di kanvas, mainkan, bagikan via link `?track=`
 
 ### Online & sosial
 - [ ] **Multiplayer realtime ringan** — 1v1 via WebRTC/Supabase Realtime (ambisius tapi keren)
@@ -131,10 +131,11 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [ ] **Nama + negara di leaderboard** + moderasi kata kasar
 
 ### Polesan
-- [ ] **Model mobil GLB** — kalau user siapkan file .glb (Kenney/Quaternius, CC0)
-- [ ] **Suara mesin beda per mobil** + suara lawan (doppler sederhana)
-- [ ] **Foto mode** — pause + kamera bebas + tombol unduh screenshot
-- [ ] **Posisi/ukuran tombol HP bisa digeser** di Setelan
+- [x] **Model 3D asli** — mobil dari aset user (car pack OBJ + Kenney Racing Kit): roda berputar & belok,
+      bot pakai mobil polisi/sipil, tribun/pit/billboard/bendera/tenda/lampu jalan/pylon/pohon dari kit
+- [x] **Suara mesin beda per mobil** (pitch per preset) + suara lawan terdekat dengan doppler
+- [x] **Foto mode** — dari pause: kamera orbit bebas + unduh PNG
+- [x] **Posisi tombol HP bisa digeser** — layout editor di Setelan, tersimpan permanen
 
 ---
 

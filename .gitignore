@@ -3,4 +3,5 @@ dist/
 .vercel/
 .claude/
 .agents/
+assets-src/
 *.log

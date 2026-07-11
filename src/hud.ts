@@ -156,6 +156,19 @@ export class Hud {
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 3200);
   }
 
+  private deltaTimer: number | null = null;
+
+  /** Banner delta waktu antar-lap ala F1: hijau lebih cepat, merah lebih lambat */
+  showDelta(deltaMs: number) {
+    const el = document.getElementById('delta')!;
+    const good = deltaMs <= 0;
+    el.textContent = `${good ? '' : '+'}${(deltaMs / 1000).toFixed(3)}`;
+    el.className = good ? 'good' : 'bad';
+    el.style.display = 'block';
+    if (this.deltaTimer) clearTimeout(this.deltaTimer);
+    this.deltaTimer = window.setTimeout(() => { el.style.display = 'none'; }, 2400);
+  }
+
   showCenterText(text: string, big = true) {
     const el = document.getElementById('center-text')!;
     el.textContent = text;

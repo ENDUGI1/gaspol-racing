@@ -8,19 +8,22 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 
 ## Fitur
 
-- 🏎️ Fisika mobil sungguhan (raycast vehicle: suspensi, penggerak roda belakang, rem tangan) dengan interpolasi render yang mulus di layar 60–120 Hz
-- 🗺️ **3 sirkuit bertema**: GP Nusantara, Pantai Sunset (ada ramp lompatan!), Pegunungan Hujan (aspal licin)
-- 🏆 **Balapan vs 3 AI** atau **Time Trial** lawan ghost lap terbaikmu sendiri
-- 🥇 Sistem medali emas/perak/perunggu per sirkuit + tantangan harian
-- 🔥 **Nitro** — ngedrift untuk mengisi bar, lepaskan untuk boost
-- 💨 Asap ban, bekas ban di aspal, ban berdecit, guncangan kamera, FOV dinamis
-- 🎥 4 mode kamera: chase jauh/dekat, hood cam, **kokpit dengan setir kanan** + spion (V)
-- 📊 Speedometer analog, minimap, indikator posisi & gear, peringatan salah arah
-- 🌐 **Leaderboard global** (Supabase) + papan skor lokal
-- 🏅 8 achievements + statistik pemain
-- 🔊 Suara mesin 5-speed, ban berdecit, musik latar — semua disintesis WebAudio tanpa file aset
-- 📱 Kontrol fleksibel: keyboard, tombol sentuh, **tilt (miringkan HP)**, dan **gamepad**
-- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English
+- 🏎️ Fisika mobil sungguhan (raycast vehicle: suspensi, penggerak roda belakang, rem tangan drift) dengan interpolasi render yang mulus di layar 60–120 Hz
+- 🚙 **Model 3D asli** — 5 mobil pemain + bot polisi/warga (roda berputar & belok), tribun, pit, billboard, lampu jalan dari Kenney Racing Kit
+- 🗺️ **4 sirkuit bertema**: GP Nusantara, Pantai Sunset (ramp lompatan), Pegunungan Hujan (aspal licin), **Neon Malam** (headlight + lampu jalan + bintang)
+- 🏆 **Balapan vs 3 AI** dengan **kualifikasi**, pilihan lap (1/3/5), kesulitan (Mudah/Sedang/Sulit), **slipstream/drafting**, dan delta antar-lap ala F1
+- 💨 **Mode Drift** berskor (grade D–S) dan **Checkpoint Rush** (kejar gerbang waktu)
+- 🎖 **Karir Rookie → Pro → Legend** — tantangan berjenjang membuka mobil Hyper F1 & Rajawali 4x4 offroad
+- 🏁 **Time Trial** lawan ghost sendiri atau **unduh ghost juara dunia** dari leaderboard
+- 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 8 achievements
+- 🔥 **Nitro** dari drift, asap ban, bekas ban, bodi penyok saat tabrakan, sorak penonton
+- 🔧 **Track editor** — gambar sirkuitmu sendiri, bagikan via link
+- 📷 **Foto mode** — kamera bebas + unduh screenshot
+- 🎥 4 mode kamera termasuk kokpit setir kanan + spion (V)
+- 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
+- 🔊 Mesin 5-speed dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
+- 📱 Kontrol fleksibel: keyboard, tombol sentuh (posisi bisa digeser), joystick, **tilt**, dan **gamepad**
+- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline
 
 ## Kontrol
 

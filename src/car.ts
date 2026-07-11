@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { InputState } from './input';
 import type { TrackData } from './track';
+import { getCarModel } from './models';
 
 // Preset mobil untuk garasi
 export interface CarPreset {
@@ -10,11 +11,23 @@ export interface CarPreset {
   color: number;
   engineMul: number;
   gripMul: number;
+  modelUrl?: string;       // model 3D (fallback prosedural kalau gagal)
+  pitch?: number;          // karakter suara mesin (1 = normal)
+  grassImmune?: boolean;   // offroad: kebal penalti rumput
+  unlock?: 'rookie' | 'pro'; // butuh lisensi karir
 }
 export const CARS: CarPreset[] = [
-  { id: 'merah', name: 'Garuda GT', color: 0xd42a2a, engineMul: 1.0, gripMul: 1.0 },
-  { id: 'biru', name: 'Bandit Drift', color: 0x2a6bd4, engineMul: 1.12, gripMul: 0.85 },
-  { id: 'kuning', name: 'Lebah Grip', color: 0xf2c14e, engineMul: 0.92, gripMul: 1.15 },
+  { id: 'merah', name: 'Garuda GT', color: 0xd42a2a, engineMul: 1.0, gripMul: 1.0, modelUrl: '/models/cars/SportsCar.obj', pitch: 1.0 },
+  { id: 'biru', name: 'Bandit Drift', color: 0x2a6bd4, engineMul: 1.12, gripMul: 0.85, modelUrl: '/models/cars/SportsCar2.obj', pitch: 1.05 },
+  { id: 'kuning', name: 'Lebah Grip', color: 0xf2c14e, engineMul: 0.92, gripMul: 1.15, modelUrl: '/models/cars/Taxi.obj', pitch: 0.95 },
+  { id: 'hyper', name: 'Hyper F1', color: 0xd42a2a, engineMul: 1.3, gripMul: 0.88, modelUrl: '/models/kit/raceCarRed.glb', pitch: 1.22, unlock: 'pro' },
+  { id: 'offroad', name: 'Rajawali 4x4', color: 0x6b7f8a, engineMul: 0.95, gripMul: 1.05, modelUrl: '/models/cars/SUV.obj', pitch: 0.85, grassImmune: true, unlock: 'rookie' },
+];
+// Mobil khusus bot AI
+export const BOT_PRESETS: CarPreset[] = [
+  { id: 'bot-cop', name: 'Polisi', color: 0x2a3f5f, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/Cop.obj' },
+  { id: 'bot-n1', name: 'Warga 1', color: 0x9a5fd4, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar1.obj' },
+  { id: 'bot-n2', name: 'Warga 2', color: 0x3fa66b, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar2.obj' },
 ];
 
 // Semua parameter handling mobil dikumpulkan di sini biar gampang di-tuning
@@ -43,7 +56,7 @@ const CFG = {
 // Batas gear (km/h) untuk fake gearbox 5-speed
 const GEARS = [0, 25, 50, 75, 100, 132];
 
-export interface Surface { onGrass: boolean; gripMul: number }
+export interface Surface { onGrass: boolean; gripMul: number; slipstream?: boolean }
 
 export class Car {
   body: RAPIER.RigidBody;
@@ -59,13 +72,15 @@ export class Car {
 
   private wheelHolders: THREE.Object3D[] = [];
   private wheelMeshes: THREE.Object3D[] = [];
-  private cabinMesh!: THREE.Mesh;
-  private bodyMesh!: THREE.Mesh;
-  private bodyOrig!: Float32Array;
+  private cabinMesh: THREE.Mesh | null = null;
+  private bodyMesh: THREE.Mesh | null = null;
+  private bodyOrig: Float32Array | null = null;
   private damageLevel = 0;
   private wingMeshes: THREE.Object3D[] = [];
   private cockpitGroup!: THREE.Group;
   private steeringWheel!: THREE.Object3D;
+  private visualBody: THREE.Object3D | null = null; // model 3D (kalau ada)
+  private modelWheels: { pivot: THREE.Object3D; isFront: boolean }[] = [];
   private steer = 0;
   private track: TrackData;
   private prevPos = new THREE.Vector3();
@@ -122,12 +137,51 @@ export class Car {
       this.controller.setWheelFrictionSlip(i, CFG.frictionSlip);
     }
 
-    this.buildMeshes(positions);
+    const model = this.preset.modelUrl ? getCarModel(this.preset.modelUrl) : undefined;
+    if (model) this.buildFromModel(model);
+    else this.buildMeshes();
+    this.buildCockpit();
     scene.add(this.group);
     this.snapTransforms();
   }
 
-  private buildMeshes(wheelPositions: RAPIER.Vector3[]) {
+  /** Pakai model 3D dari aset (Kenney) sebagai visual */
+  private buildFromModel(model: import('./models').CarModel) {
+    const inst = model.template.clone();
+    this.visualBody = inst;
+    this.group.add(inst);
+
+    // Roda model: pivot sudah di pusat roda; order YXZ = steer (Y) lalu spin (X)
+    for (const w of model.wheelNames) {
+      const pivot = inst.getObjectByName(w.name);
+      if (pivot) {
+        pivot.rotation.order = 'YXZ';
+        this.modelWheels.push({ pivot, isFront: w.isFront });
+      }
+    }
+
+    // Mesh terbesar (bukan roda) = bodi -> clone geometry biar penyok per-mobil
+    let biggest: THREE.Mesh | null = null;
+    inst.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !/wheel/i.test(m.name)) {
+        const count = (m.geometry as THREE.BufferGeometry).getAttribute('position').count;
+        const best = biggest ? (biggest.geometry as THREE.BufferGeometry).getAttribute('position').count : -1;
+        if (count > best) biggest = m;
+      }
+    });
+    if (biggest) {
+      const b = biggest as THREE.Mesh;
+      b.geometry = (b.geometry as THREE.BufferGeometry).clone();
+      this.bodyMesh = b;
+      this.bodyOrig = new Float32Array((b.geometry as THREE.BufferGeometry).getAttribute('position').array);
+    }
+
+    // Model tanpa roda terpisah -> pakai roda prosedural
+    if (!model.hasWheels) this.buildProceduralWheels();
+  }
+
+  private buildMeshes() {
     const bodyMat = new THREE.MeshStandardMaterial({ color: this.preset.color, metalness: 0.55, roughness: 0.35 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x14181f, metalness: 0.7, roughness: 0.15 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.8 });
@@ -168,24 +222,6 @@ export class Car {
       this.wingMeshes.push(post);
     }
 
-    // Interior kokpit: dashboard + setir (hanya tampil di kamera first-person)
-    this.cockpitGroup = new THREE.Group();
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, 0.35), darkMat);
-    dash.position.set(0, 0.62, 0.55);
-    this.cockpitGroup.add(dash);
-    this.steeringWheel = new THREE.Group();
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.03, 8, 20), darkMat);
-    const spokeGeo = new THREE.BoxGeometry(0.34, 0.03, 0.03);
-    const spoke1 = new THREE.Mesh(spokeGeo, silverMat);
-    const spoke2 = new THREE.Mesh(spokeGeo, silverMat);
-    spoke2.rotation.z = Math.PI / 2;
-    this.steeringWheel.add(rim, spoke1, spoke2);
-    this.steeringWheel.position.set(-0.35, 0.62, 0.3);
-    this.steeringWheel.rotation.x = -0.35; // condong seperti setir betulan
-    this.cockpitGroup.add(this.steeringWheel);
-    this.cockpitGroup.visible = false;
-    this.group.add(this.cockpitGroup);
-
     for (const sz of [1.85, -1.85]) {
       const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.2, 0.3), darkMat);
       bumper.position.set(0, -0.28, sz);
@@ -203,11 +239,45 @@ export class Car {
       this.group.add(tail);
     }
 
-    const tireGeo = new THREE.CylinderGeometry(CFG.wheel.radius, CFG.wheel.radius, CFG.wheel.width, 20);
+    this.buildProceduralWheels();
+  }
+
+  /** Interior kokpit: dashboard + setir (hanya tampil di kamera first-person) */
+  private buildCockpit() {
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.8 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xb8b8c0, metalness: 0.8, roughness: 0.3 });
+    this.cockpitGroup = new THREE.Group();
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, 0.35), darkMat);
+    dash.position.set(0, 0.62, 0.55);
+    this.cockpitGroup.add(dash);
+    this.steeringWheel = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.03, 8, 20), darkMat);
+    const spokeGeo = new THREE.BoxGeometry(0.34, 0.03, 0.03);
+    const spoke1 = new THREE.Mesh(spokeGeo, silverMat);
+    const spoke2 = new THREE.Mesh(spokeGeo, silverMat);
+    spoke2.rotation.z = Math.PI / 2;
+    this.steeringWheel.add(rim, spoke1, spoke2);
+    this.steeringWheel.position.set(-0.35, 0.62, 0.3);
+    this.steeringWheel.rotation.x = -0.35; // condong seperti setir betulan
+    this.cockpitGroup.add(this.steeringWheel);
+    this.cockpitGroup.visible = false;
+    this.group.add(this.cockpitGroup);
+  }
+
+  /** Roda prosedural (dipakai mobil prosedural / model tanpa node roda) */
+  private buildProceduralWheels() {
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.8 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xb8b8c0, metalness: 0.8, roughness: 0.3 });
+    const w = CFG.wheel;
+    const positions = [
+      { x: -w.x, y: w.y, z: w.z }, { x: w.x, y: w.y, z: w.z },
+      { x: -w.x, y: w.y, z: -w.z }, { x: w.x, y: w.y, z: -w.z },
+    ];
+    const tireGeo = new THREE.CylinderGeometry(w.radius, w.radius, w.width, 20);
     tireGeo.rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, CFG.wheel.width + 0.03, 12);
+    const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, w.width + 0.03, 12);
     hubGeo.rotateZ(Math.PI / 2);
-    for (const pos of wheelPositions) {
+    for (const pos of positions) {
       const holder = new THREE.Object3D();
       holder.position.set(pos.x, pos.y, pos.z);
       const spinner = new THREE.Object3D();
@@ -290,6 +360,7 @@ export class Car {
       const falloff = THREE.MathUtils.clamp(1 - fwd / maxSpd, 0, 1);
       engine = CFG.engineForce * this.preset.engineMul * input.throttle * falloff;
       if (this.nitroActive) engine *= CFG.nitroBoost;
+      if (surface.slipstream) engine *= 1.25; // drafting di belakang lawan
     } else if (input.brake > 0) {
       if (fwd > 0.5) {
         brake = CFG.brakeForce * input.brake;
@@ -299,11 +370,13 @@ export class Car {
       }
     }
 
+    // Offroad (grassImmune) hanya kena penalti ringan di rumput
+    const grassHit = surface.onGrass && !this.preset.grassImmune;
     if (surface.onGrass) {
-      engine *= CFG.grassEngineFactor;
-      brake += CFG.grassDragBrake;
+      engine *= this.preset.grassImmune ? 0.85 : CFG.grassEngineFactor;
+      brake += this.preset.grassImmune ? 1 : CFG.grassDragBrake;
     }
-    const baseSlip = surface.onGrass ? CFG.grassFrictionSlip : CFG.frictionSlip * surface.gripMul;
+    const baseSlip = grassHit ? CFG.grassFrictionSlip : CFG.frictionSlip * surface.gripMul;
     const frictionSlip = baseSlip * this.preset.gripMul;
 
     for (let i = 0; i < 4; i++) {
@@ -374,13 +447,18 @@ export class Car {
     this.group.quaternion.slerpQuaternions(this.prevQuat, this.currQuat, alpha);
 
     const spin = (this.forwardSpeed() / CFG.wheel.radius) * dt;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.wheelHolders.length; i++) {
       const suspLen = this.controller.wheelSuspensionLength(i) ?? CFG.wheel.restLength;
       const targetY = CFG.wheel.y - suspLen;
       // Redam pergerakan visual roda biar nggak ikut bergetar
       this.wheelHolders[i].position.y += (targetY - this.wheelHolders[i].position.y) * Math.min(1, dt * 20);
       if (i < 2) this.wheelHolders[i].rotation.y = this.steer;
       this.wheelMeshes[i].rotation.x += spin;
+    }
+    // Roda dari model 3D: spin semua, steer hanya roda depan (order YXZ)
+    for (const w of this.modelWheels) {
+      w.pivot.rotation.x += spin;
+      if (w.isFront) w.pivot.rotation.y = this.steer;
     }
     this.steeringWheel.rotation.z = -this.steer * 2.5;
   }
@@ -418,7 +496,7 @@ export class Car {
 
   /** Kerusakan visual: bodi penyok acak saat tabrakan keras (kumulatif, maks 1.0) */
   applyDamage(intensity: number) {
-    if (this.damageLevel >= 1) return;
+    if (!this.bodyMesh || this.damageLevel >= 1) return;
     this.damageLevel = Math.min(1, this.damageLevel + intensity * 0.45);
     const attr = this.bodyMesh.geometry.getAttribute('position');
     for (let i = 0; i < attr.count; i++) {
@@ -436,7 +514,7 @@ export class Car {
 
   /** Perbaiki bodi (dipanggil saat reset) */
   repair() {
-    if (this.damageLevel === 0) return;
+    if (this.damageLevel === 0 || !this.bodyMesh || !this.bodyOrig) return;
     this.damageLevel = 0;
     const attr = this.bodyMesh.geometry.getAttribute('position');
     (attr.array as Float32Array).set(this.bodyOrig);
@@ -444,9 +522,10 @@ export class Car {
     this.bodyMesh.geometry.computeVertexNormals();
   }
 
-  /** Mode kamera kokpit: sembunyikan kabin/spoiler, tampilkan dashboard + setir */
+  /** Mode kamera kokpit: sembunyikan bodi, tampilkan dashboard + setir */
   setFirstPerson(on: boolean) {
-    this.cabinMesh.visible = !on;
+    if (this.visualBody) this.visualBody.visible = !on;
+    if (this.cabinMesh) this.cabinMesh.visible = !on;
     for (const m of this.wingMeshes) m.visible = !on;
     this.cockpitGroup.visible = on;
   }

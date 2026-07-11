@@ -3,12 +3,15 @@ import { CARS } from './car';
 import { formatTime } from './lap';
 import {
   settings, saveSettings, progress, saveProgress, stats, ACHIEVEMENTS, t,
-  dailySeed, todayStr,
+  dailySeed, todayStr, careerState, carUnlocked,
 } from './config';
 import { fetchTop, leaderboardAvailable } from './leaderboard';
 import { Input } from './input';
 
-export type RaceMode = 'trial' | 'race' | 'drift';
+export type RaceMode = 'trial' | 'race' | 'drift' | 'rush';
+
+export type Difficulty = 'easy' | 'med' | 'hard';
+export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean }
 
 export interface ResultData {
   mode: RaceMode;
@@ -21,11 +24,16 @@ export interface ResultData {
   driftScore?: number;
   driftGrade?: string;
   driftBest?: number;
+  rushGates?: number;
+  rushBest?: number;
 }
 
 export interface MenuCallbacks {
-  onStart: (trackId: string, carId: string, mode: RaceMode) => void;
+  onStart: (trackId: string, carId: string, mode: RaceMode, opts?: RaceOpts) => void;
   onStartGhost: (trackId: string) => void;
+  onPlayCustom: (points: [number, number][]) => void;
+  onPhoto: () => void;
+  onEditButtons: () => void;
   onResume: () => void;
   onQuit: () => void;
   onSettingsChanged: () => void;
@@ -64,26 +72,41 @@ export class Menu {
       </div>
       <button class="mbtn primary" data-act="trial">🏁 ${t('play_timetrial')}</button>
       <button class="mbtn primary" data-act="race">🏆 ${t('play_race')}</button>
-      <button class="mbtn primary" data-act="drift">💨 ${t('play_drift')}</button>
+      <div class="mrow">
+        <button class="mbtn primary" data-act="drift">💨 ${t('play_drift')}</button>
+        <button class="mbtn primary" data-act="rush">⏱ ${t('play_rush')}</button>
+      </div>
+      ${this.linkedTrack ? `<button class="mbtn" data-act="custom">${t('play_custom')}</button>` : ''}
       <div class="mrow">
         <button class="mbtn" data-act="garage">🚗 ${t('garage')}</button>
-        <button class="mbtn" data-act="settings">⚙️ ${t('settings')}</button>
+        <button class="mbtn" data-act="career">🎖 ${t('career')}</button>
       </div>
       <div class="mrow">
         <button class="mbtn" data-act="scoreboard">🏅 ${t('scoreboard')}</button>
         <button class="mbtn" data-act="stats">📊 ${t('statistics')}</button>
+      </div>
+      <div class="mrow">
+        <button class="mbtn" data-act="editor">🔧 ${t('editor')}</button>
+        <button class="mbtn" data-act="settings">⚙️ ${t('settings')}</button>
       </div>
     `);
     this.bind({
       trial: () => this.showTracks('trial'),
       race: () => this.showTracks('race'),
       drift: () => this.showTracks('drift'),
+      rush: () => this.showTracks('rush'),
+      custom: () => { if (this.linkedTrack) this.cb.onPlayCustom(this.linkedTrack); },
       garage: () => this.showGarage(),
+      career: () => this.showCareer(),
       settings: () => this.showSettings(),
       scoreboard: () => this.showScoreboard(TRACKS[0].id),
       stats: () => this.showStats(),
+      editor: () => this.showEditor(),
     });
   }
+
+  /** Titik sirkuit dari URL ?track= (di-set main saat boot) */
+  linkedTrack: [number, number][] | null = null;
 
   showTracks(mode: RaceMode) {
     const cards = TRACKS.map((def) => {
@@ -91,6 +114,8 @@ export class Menu {
       const targets = medalTargets(trackDataOf(def));
       const info = mode === 'drift'
         ? `<span>${t('drift_best')}: ${tp.bestDrift ? tp.bestDrift.toLocaleString('id') : t('no_record')}</span>`
+        : mode === 'rush'
+        ? `<span>${t('rush_best')}: ${tp.bestRush ?? t('no_record')}</span>`
         : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? MEDAL_ICON[tp.medal] : ''}</span>
            <span class="targets">🥇${fmtShort(targets.gold)} 🥈${fmtShort(targets.silver)} 🥉${fmtShort(targets.bronze)}</span>`;
       return `
@@ -105,18 +130,67 @@ export class Menu {
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `);
     this.el.querySelectorAll<HTMLElement>('[data-track]').forEach((b) =>
-      b.addEventListener('click', () => this.cb.onStart(b.dataset.track!, progress.car, mode))
+      b.addEventListener('click', () => {
+        if (mode === 'race') this.showRaceSetup(b.dataset.track!);
+        else this.cb.onStart(b.dataset.track!, progress.car, mode);
+      })
     );
     this.bind({ back: () => this.showMain() });
   }
 
+  /** Layar pengaturan balapan: jumlah lap, kesulitan AI, kualifikasi */
+  private raceOpts: RaceOpts = { laps: 3, difficulty: 'med', quali: false };
+
+  showRaceSetup(trackId: string) {
+    const o = this.raceOpts;
+    const pill = (group: string, val: string, label: string, on: boolean) =>
+      `<button class="tab ${on ? 'on' : ''}" data-pill="${group}:${val}">${label}</button>`;
+    this.show(`
+      <h2>${t('setup_title')}</h2>
+      <h3>${t('setup_laps')}</h3>
+      <div class="tabs">${[1, 3, 5].map((n) => pill('laps', String(n), `${n} Lap`, o.laps === n)).join('')}</div>
+      <h3>${t('setup_diff')}</h3>
+      <div class="tabs">
+        ${pill('diff', 'easy', t('diff_easy'), o.difficulty === 'easy')}
+        ${pill('diff', 'med', t('diff_med'), o.difficulty === 'med')}
+        ${pill('diff', 'hard', t('diff_hard'), o.difficulty === 'hard')}
+      </div>
+      <h3>${t('setup_quali')}</h3>
+      <div class="tabs">
+        ${pill('quali', '1', '✔', o.quali)}
+        ${pill('quali', '0', '✖', !o.quali)}
+      </div>
+      <button class="mbtn primary" data-act="go">${t('setup_go')}</button>
+      <button class="mbtn" data-act="back">← ${t('back')}</button>
+    `);
+    this.el.querySelectorAll<HTMLElement>('[data-pill]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [group, val] = b.dataset.pill!.split(':');
+        if (group === 'laps') o.laps = parseInt(val);
+        if (group === 'diff') o.difficulty = val as Difficulty;
+        if (group === 'quali') o.quali = val === '1';
+        this.showRaceSetup(trackId);
+      })
+    );
+    this.bind({
+      go: () => this.cb.onStart(trackId, progress.car, 'race', { ...o }),
+      back: () => this.showTracks('race'),
+    });
+  }
+
   showGarage() {
-    const cards = CARS.map((c) => `
-      <button class="card ${progress.car === c.id ? 'selected' : ''}" data-car="${c.id}">
+    const cards = CARS.map((c) => {
+      const unlocked = carUnlocked(c.unlock);
+      const lockInfo = unlocked ? '' :
+        `<span style="color:var(--amber)">${t('car_locked', { lic: c.unlock === 'pro' ? t('lic_pro') : t('lic_rookie') })}</span>`;
+      return `
+      <button class="card ${progress.car === c.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-car="${c.id}" ${unlocked ? '' : 'data-locked=1'}>
         <span class="swatch" style="background:#${c.color.toString(16).padStart(6, '0')}"></span>
-        <b>${c.name}</b>
-        <span>⚡ ${bar(c.engineMul, 0.9, 1.15)} &nbsp; 🛞 ${bar(c.gripMul, 0.8, 1.2)}</span>
-      </button>`).join('');
+        <b>${c.name} ${c.grassImmune ? '🌿' : ''}</b>
+        <span>⚡ ${bar(c.engineMul, 0.9, 1.3)} &nbsp; 🛞 ${bar(c.gripMul, 0.8, 1.2)}</span>
+        ${lockInfo}
+      </button>`;
+    }).join('');
     this.show(`
       <h2>${t('pick_car')}</h2>
       <div class="cards">${cards}</div>
@@ -124,12 +198,98 @@ export class Menu {
     `);
     this.el.querySelectorAll<HTMLElement>('[data-car]').forEach((b) =>
       b.addEventListener('click', () => {
+        if (b.dataset.locked) return;
         progress.car = b.dataset.car!;
         saveProgress();
         this.showGarage();
       })
     );
     this.bind({ back: () => this.showMain() });
+  }
+
+  showCareer() {
+    const c = careerState();
+    const licLabel = c.license === 'none' ? t('lic_none') : t('lic_' + c.license);
+    const tierHtml = c.tiers.map((tier) => `
+      <h3>${t('lic_' + tier.id)} ${tier.done ? '✔' : ''}</h3>
+      <table class="lb">${tier.items.map((it) =>
+        `<tr class="${it.done ? 'good' : ''}"><td>${it.done ? '✅' : '⬜'}</td><td>${t(it.key)}</td><td></td></tr>`).join('')}
+      </table>`).join('');
+    this.show(`
+      <h2>🎖 ${t('career')}</h2>
+      <div class="daily"><b>${t('license')}:</b> ${licLabel}</div>
+      ${tierHtml}
+      <button class="mbtn" data-act="back">← ${t('back')}</button>
+    `);
+    this.bind({ back: () => this.showMain() });
+  }
+
+  /** Track editor: gambar titik kontrol di kanvas, main, atau bagikan via link */
+  private editorPts: [number, number][] = [];
+
+  showEditor() {
+    this.show(`
+      <h2>🔧 ${t('editor')}</h2>
+      <div class="daily">${t('ed_hint')}</div>
+      <canvas id="ed-canvas" width="380" height="300" style="background:rgba(255,255,255,.06);border:1px solid var(--line);cursor:crosshair;touch-action:none;max-width:100%"></canvas>
+      <div class="mrow">
+        <button class="mbtn" data-act="undo">${t('ed_undo')}</button>
+        <button class="mbtn" data-act="clear">${t('ed_clear')}</button>
+      </div>
+      <div class="mrow">
+        <button class="mbtn primary" data-act="play">${t('ed_play')}</button>
+        <button class="mbtn" data-act="share">${t('ed_share')}</button>
+      </div>
+      <button class="mbtn" data-act="back">← ${t('back')}</button>
+    `);
+    const canvas = this.el.querySelector<HTMLCanvasElement>('#ed-canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const pts = this.editorPts;
+      if (pts.length >= 2) {
+        ctx.strokeStyle = '#ff4438';
+        ctx.lineWidth = 10;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (const p of pts) ctx.lineTo(p[0], p[1]);
+        if (pts.length >= 3) ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffd166';
+      ctx.font = '11px sans-serif';
+      pts.forEach(([x, y], i) => {
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(String(i + 1), x + 7, y - 6);
+      });
+    };
+    draw();
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.editorPts.length >= 16) return;
+      const r = canvas.getBoundingClientRect();
+      const sx = canvas.width / r.width;
+      this.editorPts.push([(e.clientX - r.left) * sx, (e.clientY - r.top) * sx]);
+      draw();
+    });
+    const toWorld = (): [number, number][] =>
+      this.editorPts.map(([x, y]) => [Math.round((x - 190) * 0.68), Math.round((y - 150) * 0.68)]);
+    this.bind({
+      undo: () => { this.editorPts.pop(); draw(); },
+      clear: () => { this.editorPts = []; draw(); },
+      play: () => { if (this.editorPts.length >= 6) this.cb.onPlayCustom(toWorld()); },
+      share: () => {
+        if (this.editorPts.length < 6) return;
+        const data = btoa(JSON.stringify(toWorld())).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        void navigator.clipboard?.writeText(`${location.origin}/?track=${data}`).then(() => {
+          const btn = this.el.querySelector('[data-act="share"]');
+          if (btn) btn.textContent = t('ed_copied');
+        });
+      },
+      back: () => this.showMain(),
+    });
   }
 
   showSettings() {
@@ -158,6 +318,7 @@ export class Menu {
         </select>
       </label>
       <label class="chk"><input id="s-fx" type="checkbox" ${settings.reduceFx ? 'checked' : ''} /> ${t('set_reduce_fx')}</label>
+      <button class="mbtn" data-act="btnlayout">🕹 ${t('btn_layout')}</button>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `);
     const on = (id: string, ev: string, fn: (el: HTMLInputElement) => void) => {
@@ -174,7 +335,10 @@ export class Menu {
     on('s-sfx', 'input', (el) => { settings.sfx = parseFloat(el.value); });
     on('s-lang', 'change', (el) => { settings.lang = el.value as 'id' | 'en'; this.showSettings(); });
     on('s-fx', 'change', (el) => { settings.reduceFx = el.checked; });
-    this.bind({ back: () => this.showMain() });
+    this.bind({
+      back: () => this.showMain(),
+      btnlayout: () => this.cb.onEditButtons(),
+    });
   }
 
   showScoreboard(trackId: string) {
@@ -246,6 +410,11 @@ export class Menu {
         <div class="medal">${d.driftGrade ?? ''}</div>
         <div style="font-size:34px;font-weight:800">${(d.driftScore ?? 0).toLocaleString('id')}</div>
         <div style="opacity:.8">${t('drift_best')}: ${(d.driftBest ?? 0).toLocaleString('id')}</div>`;
+    } else if (d.mode === 'rush') {
+      body = `
+        <div class="medal">⏱</div>
+        <div style="font-size:34px;font-weight:800">${d.rushGates ?? 0} ${t('rush_gates')}</div>
+        <div style="opacity:.8">${t('rush_best')}: ${d.rushBest ?? 0}</div>`;
     } else if (d.mode === 'race' && d.standings) {
       body = `<table class="lb">${d.standings.map((s, i) =>
         `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${s.finished ? t('finish') : t('dnf')}</td></tr>`).join('')}</table>`;
@@ -279,10 +448,12 @@ export class Menu {
     this.show(`
       <h2>⏸ ${t('paused')}</h2>
       <button class="mbtn primary" data-act="resume">▶ ${t('resume')}</button>
+      <button class="mbtn" data-act="photo">${t('photo')}</button>
       <button class="mbtn" data-act="menu">🏠 ${t('to_menu')}</button>
     `);
     this.bind({
       resume: () => this.cb.onResume(),
+      photo: () => this.cb.onPhoto(),
       menu: () => { this.cb.onQuit(); this.showMain(); },
     });
   }

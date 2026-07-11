@@ -3,13 +3,43 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { Car, CARS, CarPreset } from './car';
-import { createTrack, TRACKS, TrackData, Cone, medalTargets, trackDataOf, getDailyChallenge } from './track';
+import { Car, CARS, BOT_PRESETS, CarPreset } from './car';
+import {
+  createTrack, TRACKS, TrackData, TrackDef, Cone, medalTargets, trackDataOf, getDailyChallenge,
+} from './track';
+
+/** Gerbang Checkpoint Rush: dua pilar + palang menyala (dipindah-pindah, tidak dibuat ulang) */
+function buildRushGate(scene: THREE.Scene, track: TrackData, prog: number): THREE.Group {
+  const g = new THREE.Group();
+  const hw = track.halfWidth;
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x222831 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x58e0ff });
+  for (const sx of [-hw + 0.6, hw - 0.6]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.6, 8), pillarMat);
+    p.position.set(sx, 2.3, 0);
+    g.add(p);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 - 1, 0.5, 0.25), glowMat);
+  beam.position.y = 4.4;
+  g.add(beam);
+  scene.add(g);
+  positionRushGate(g, track, prog);
+  return g;
+}
+
+function positionRushGate(g: THREE.Group, track: TrackData, prog: number) {
+  const N = track.samples.length;
+  const idx = Math.floor((prog % 1) * N);
+  const p = track.samples[idx];
+  const tan = track.tangents[idx];
+  g.position.set(p.x, 0, p.z);
+  g.rotation.y = Math.atan2(tan.x, tan.z);
+}
 import { Input, isTouchDevice } from './input';
 import { LapTimer } from './lap';
 import { Hud, MapDot } from './hud';
 import { GameAudio } from './audio';
-import { Menu, RaceMode, ResultData } from './menu';
+import { Menu, RaceMode, ResultData, RaceOpts } from './menu';
 import { GhostRecorder, GhostPlayer } from './ghost';
 import { Bot, BOT_SKILLS } from './bots';
 import { ParticlePool, Rain } from './particles';
@@ -19,6 +49,7 @@ import {
   unlockAchievement, onAchievement, dailySeed, todayStr, t,
 } from './config';
 import { submitTime, fetchTopGhost, leaderboardAvailable } from './leaderboard';
+import { preloadAssets, resolveKitModels } from './models';
 import type { GhostData } from './config';
 import { inject as injectAnalytics } from '@vercel/analytics';
 
@@ -29,7 +60,9 @@ const FIXED_DT = 1 / 60;
 const RACE_LAPS = 3;
 const CAM_MODES = ['chase', 'near', 'hood', 'cockpit'] as const;
 
-type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused';
+type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
+
+const DIFF_MUL: Record<string, number> = { easy: 0.85, med: 1, hard: 1.15 };
 
 interface Session {
   world: RAPIER.World;
@@ -61,6 +94,16 @@ interface Session {
   ghostName: string | null;
   composer: EffectComposer | null;
   lastCheer: number;
+  // Balapan lengkap
+  raceOpts: RaceOpts;
+  phase: 'quali' | 'main';
+  prevBestLap: number | null;
+  customDef: TrackDef | null;
+  // Checkpoint Rush
+  rushTime: number;
+  rushGates: number;
+  rushGateProg: number;
+  rushGateMesh: THREE.Group | null;
 }
 
 const DRIFT_DURATION_MS = 120_000;
@@ -116,7 +159,23 @@ async function boot() {
 
   // --- Menu ---
   const menu = new Menu({
-    onStart: (trackId, carId, mode) => startRace(trackId, carId, mode),
+    onStart: (trackId, carId, mode, opts) => {
+      pendingGridSlot = 0;
+      startRace(trackId, carId, mode, undefined, opts);
+    },
+    onPlayCustom: (points) => {
+      const def: TrackDef = {
+        id: 'custom', name: t('custom_track'), halfWidth: 8,
+        points, theme: TRACKS[0].theme,
+      };
+      pendingGridSlot = 0;
+      startRace('custom', progress.car, 'trial', undefined, undefined, def);
+    },
+    onPhoto: () => enterPhoto(),
+    onEditButtons: () => {
+      menu.hide();
+      input.startLayoutEditor(() => menu.showSettings());
+    },
     onStartGhost: (trackId) => {
       hud.showToast(t('ghost_loading'));
       fetchTopGhost(trackId)
@@ -143,10 +202,68 @@ async function boot() {
     if (document.hidden && state === 'racing' && !DEV) pauseGame();
   });
 
-  // --- Fisika siap -> overlay jadi tombol MULAI ---
-  await RAPIER.init();
+  // Sirkuit custom dari link ?track=
+  const trackParam = new URLSearchParams(location.search).get('track');
+  if (trackParam) {
+    try {
+      const pts = JSON.parse(atob(trackParam.replace(/-/g, '+').replace(/_/g, '/')));
+      if (Array.isArray(pts) && pts.length >= 6) menu.linkedTrack = pts;
+    } catch { /* link rusak, abaikan */ }
+  }
+
+  // --- Foto mode: kamera bebas + unduh screenshot ---
+  let photoTheta = 0.7;
+  let photoHeight = 0.45; // 0..1
+  let photoR = 8;
+  let photoDrag: { x: number; y: number } | null = null;
+
+  function enterPhoto() {
+    if (!session) return;
+    state = 'photo';
+    menu.hide();
+    document.body.classList.add('photo');
+    document.getElementById('photo-hint')!.textContent = t('photo_hint');
+    document.getElementById('photo-save')!.textContent = t('photo_save');
+    document.getElementById('photo-exit')!.textContent = t('photo_exit');
+  }
+  function exitPhoto() {
+    document.body.classList.remove('photo');
+    state = 'paused';
+    menu.showPause();
+  }
+  document.getElementById('photo-exit')!.addEventListener('click', exitPhoto);
+  document.getElementById('photo-save')!.addEventListener('click', () => {
+    if (state !== 'photo') return;
+    renderFrame();
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `gaspol-racing-${Date.now()}.png`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state === 'photo') photoDrag = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (state !== 'photo' || !photoDrag) return;
+    photoTheta -= (e.clientX - photoDrag.x) * 0.008;
+    photoHeight = THREE.MathUtils.clamp(photoHeight + (e.clientY - photoDrag.y) * 0.004, 0.05, 0.95);
+    photoDrag = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('pointerup', () => { photoDrag = null; });
+  canvas.addEventListener('wheel', (e) => {
+    if (state === 'photo') photoR = THREE.MathUtils.clamp(photoR + e.deltaY * 0.01, 3.5, 22);
+  });
+
+  // --- Fisika + aset siap -> overlay jadi tombol MULAI ---
   const overlay = document.getElementById('overlay')!;
   const overlayGo = document.getElementById('overlay-go')!;
+  await RAPIER.init();
+  await preloadAssets((d, t) => { overlayGo.textContent = `MEMUAT ASET ${Math.round((d / t) * 100)}%`; });
+  await resolveKitModels();
   overlayGo.textContent = 'MULAI 🏁';
   overlayGo.classList.remove('loading');
   overlay.addEventListener('click', () => {
@@ -164,8 +281,8 @@ async function boot() {
     scene.background = new THREE.Color(th.sky);
     scene.fog = new THREE.Fog(th.sky, th.fogFar * 0.4, th.fogFar);
 
-    scene.add(new THREE.HemisphereLight(0xcfe8ff, th.ground, 0.9));
-    const sun = new THREE.DirectionalLight(th.sunColor, th.rain ? 1.0 : 1.6);
+    scene.add(new THREE.HemisphereLight(th.night ? 0x25324a : 0xcfe8ff, th.ground, th.night ? 0.5 : 0.9));
+    const sun = new THREE.DirectionalLight(th.sunColor, th.night ? 0.3 : th.rain ? 1.0 : 1.6);
     sun.castShadow = settings.quality === 'high';
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.5; // hindari shadow acne yang bikin permukaan kelihatan bergetar
@@ -180,25 +297,50 @@ async function boot() {
   }
   type TrackDataDef = TrackData;
 
-  function startRace(trackId: string, carId: string, mode: RaceMode, ghostOverride?: { data: GhostData; name: string }) {
+  let pendingGridSlot = 0; // hasil kualifikasi -> posisi start balapan
+
+  function startRace(
+    trackId: string,
+    carId: string,
+    mode: RaceMode,
+    ghostOverride?: { data: GhostData; name: string },
+    raceOpts?: RaceOpts,
+    customDef?: TrackDef
+  ) {
     destroySession();
-    const def = TRACKS.find((d) => d.id === trackId)!;
+    const def = customDef ?? TRACKS.find((d) => d.id === trackId)!;
     const preset = CARS.find((c) => c.id === carId) ?? CARS[0];
+    const opts: RaceOpts = raceOpts ?? { laps: RACE_LAPS, difficulty: 'med', quali: false };
+    const phase: 'quali' | 'main' = mode === 'race' && opts.quali ? 'quali' : 'main';
+    const isRaceMain = mode === 'race' && phase === 'main';
 
     const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     world.timestep = FIXED_DT;
-    const tmp = buildScene(trackDataOf(def));
+    const tmp = buildScene(customDef ? new TrackData(customDef) : trackDataOf(def));
     const { track, cones } = createTrack(world, tmp.scene, def);
 
     const car = new Car(world, tmp.scene, track, preset,
-      mode === 'race' ? track.gridSlot(0) : undefined);
+      isRaceMain ? track.gridSlot(pendingGridSlot) : undefined);
     car.setFirstPerson(CAM_MODES[camModeIdx] === 'cockpit');
 
+    // Lampu depan fungsional di sirkuit malam (hanya mobil pemain, hemat performa)
+    if (def.theme.night) {
+      const head = new THREE.SpotLight(0xfff3d0, 260, 60, 0.52, 0.5, 1.1);
+      head.position.set(0, 1.5, 1.0);
+      const headTarget = new THREE.Object3D();
+      headTarget.position.set(0, 0, 22);
+      car.group.add(head, headTarget);
+      head.target = headTarget;
+    }
+
     const bots: Bot[] = [];
-    if (mode === 'race') {
-      const others = CARS.filter((c) => c.id !== preset.id).concat(CARS);
+    if (isRaceMain) {
+      const diffMul = DIFF_MUL[opts.difficulty] ?? 1;
+      const slots = [0, 1, 2, 3].filter((s) => s !== pendingGridSlot);
       for (let i = 0; i < 3; i++) {
-        bots.push(new Bot(world, tmp.scene, track, others[i % others.length], BOT_SKILLS[i % BOT_SKILLS.length], i + 1));
+        const skill = { ...BOT_SKILLS[i % BOT_SKILLS.length] };
+        skill.topSpeed *= diffMul;
+        bots.push(new Bot(world, tmp.scene, track, BOT_PRESETS[i % BOT_PRESETS.length], skill, slots[i]));
       }
     }
 
@@ -230,7 +372,19 @@ async function boot() {
       ghostName: ghostOverride?.name ?? null,
       composer: null,
       lastCheer: 0,
+      raceOpts: opts,
+      phase,
+      prevBestLap: null,
+      customDef: customDef ?? null,
+      rushTime: 0,
+      rushGates: 0,
+      rushGateProg: 0,
+      rushGateMesh: null,
     };
+    if (mode === 'rush') {
+      session.rushGateProg = 0.15;
+      session.rushGateMesh = buildRushGate(tmp.scene, track, session.rushGateProg);
+    }
 
     // Post-processing bloom (hanya kualitas Tinggi — hemat performa HP kentang)
     if (settings.quality === 'high') {
@@ -272,6 +426,7 @@ async function boot() {
     const fwd = car.forwardDir();
     camera.position.copy(car.group.position).addScaledVector(fwd, -9).add(new THREE.Vector3(0, 4.5, 0));
     camTarget.copy(car.group.position);
+    pendingGridSlot = 0; // sudah terpakai; balapan berikutnya mulai dari pole kecuali ada kualifikasi
   }
 
   function onLapComplete(ms: number) {
@@ -280,6 +435,28 @@ async function boot() {
     markStatsDirty();
     unlockAchievement('first_lap');
     session.lapTimes.push(ms);
+
+    // Lap kualifikasi selesai -> hitung grid lalu mulai balapan sebenarnya
+    if (session.mode === 'race' && session.phase === 'quali') {
+      const diffMul = DIFF_MUL[session.raceOpts.difficulty] ?? 1;
+      const botTimes = BOT_SKILLS.map((sk, i) => (session!.track.lapLength / (sk.topSpeed * diffMul * 0.66)) * 1000 * (1 + i * 0.012));
+      const rank = 1 + botTimes.filter((bt) => bt < ms).length;
+      pendingGridSlot = rank - 1;
+      hud.showCenterText(t('quali_result', { n: String(rank) }), false);
+      const { trackId, raceOpts, customDef } = session;
+      const carId = session.car.preset.id;
+      setTimeout(() => {
+        hud.showCenterText('');
+        startRace(trackId, carId, 'race', undefined, { ...raceOpts, quali: false }, customDef ?? undefined);
+      }, 1800);
+      return;
+    }
+
+    // Banner delta antar-lap ala F1
+    if (session.mode === 'trial' || session.mode === 'race') {
+      if (session.prevBestLap !== null) hud.showDelta(ms - session.prevBestLap);
+      session.prevBestLap = session.prevBestLap === null ? ms : Math.min(session.prevBestLap, ms);
+    }
 
     if (session.mode === 'trial') {
       const tp = trackProgress(session.trackId);
@@ -312,9 +489,29 @@ async function boot() {
         hud.showToast(`🔥 ${t('daily_challenge')} ✔`);
       }
       saveProgress();
-    } else if (session.mode === 'race' && session.lapTimer.lapCount >= RACE_LAPS) {
+    } else if (session.mode === 'race' && session.lapTimer.lapCount >= session.raceOpts.laps) {
       finishRace();
     }
+  }
+
+  function finishRush() {
+    if (!session) return;
+    const s = session;
+    state = 'finished';
+    input.enabled = false;
+    const gates = s.rushGates;
+    const tp = trackProgress(s.trackId);
+    const best = Math.max(tp.bestRush ?? 0, gates);
+    tp.bestRush = best;
+    saveProgress();
+    hud.showCenterText(t('finish'));
+    setTimeout(() => {
+      hud.showCenterText('');
+      menu.showResults({
+        mode: 'rush', trackId: s.trackId, lapTimes: [], newRecord: gates >= best && gates > 0,
+        medal: null, rushGates: gates, rushBest: best,
+      });
+    }, 2400);
   }
 
   function finishDrift() {
@@ -351,17 +548,19 @@ async function boot() {
         name: `Bot ${['Rio', 'Sena', 'Dika'][i] ?? i + 1}`,
         you: false,
         prog: b.totalProgress(),
-        finished: b.laps >= RACE_LAPS,
+        finished: b.laps >= session!.raceOpts.laps,
       })),
     ].sort((a, b) => b.prog - a.prog);
     session.finishStandings = entries.map(({ name, you, finished }) => ({ name, you, finished }));
 
     const playerWon = entries[0]?.you === true;
+    stats.racesFinished++;
     if (playerWon) {
       stats.racesWon++;
-      markStatsDirty();
+      if (session.raceOpts.difficulty === 'hard') stats.winsHard++;
       unlockAchievement('race_win');
     }
+    markStatsDirty();
     hud.showCenterText(t('finish'));
     setTimeout(() => {
       hud.showCenterText('');
@@ -427,6 +626,15 @@ async function boot() {
     schedule();
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
+    if (state === 'photo' && session) {
+      const c = session.car.group.position;
+      const h = 0.4 + photoHeight * photoR;
+      const flat = Math.max(1.2, photoR * (1 - photoHeight * 0.7));
+      camera.position.set(c.x + Math.sin(photoTheta) * flat, c.y + h, c.z + Math.cos(photoTheta) * flat);
+      camera.lookAt(c.x, c.y + 0.4, c.z);
+      renderFrame();
+      return;
+    }
     if (!session || state === 'paused' || state === 'menu' || state === 'boot') {
       renderFrame();
       return;
@@ -449,14 +657,30 @@ async function boot() {
         state = 'racing';
         input.enabled = true;
         if (s.mode === 'drift') s.driftEnd = now + DRIFT_DURATION_MS;
+        if (s.mode === 'rush') s.rushTime = 40;
         setTimeout(() => hud.showCenterText(''), 800);
       }
     }
+
+    // --- Slipstream/drafting: di belakang mobil lain = dorongan ekstra ---
+    const carsAll = [s.car, ...s.bots.map((b) => b.car)];
+    const slipFlags = carsAll.map((a) => {
+      const fa = a.forwardDir();
+      return carsAll.some((b) => {
+        if (b === a) return false;
+        const dx = b.group.position.x - a.group.position.x;
+        const dz = b.group.position.z - a.group.position.z;
+        const proj = dx * fa.x + dz * fa.z;
+        if (proj < 3 || proj > 15) return false;
+        return Math.abs(dx * -fa.z + dz * fa.x) < 2.4;
+      });
+    });
 
     // --- Fisika fixed timestep ---
     const surfacePlayer = {
       onGrass: !s.track.isOnRoad(s.car.group.position),
       gripMul: s.track.def.theme.gripMul,
+      slipstream: slipFlags[0],
     };
     if (simActive) {
       const playerProgress = s.lapTimer.lapCount + s.track.progressOf(s.car.group.position);
@@ -464,10 +688,10 @@ async function boot() {
       while (accumulator >= FIXED_DT) {
         const inp = input.get();
         s.car.update(FIXED_DT, inp, surfacePlayer);
-        for (const b of s.bots) {
+        for (const [bi, b] of s.bots.entries()) {
           b.update(
             FIXED_DT,
-            { onGrass: !s.track.isOnRoad(b.car.group.position), gripMul: s.track.def.theme.gripMul },
+            { onGrass: !s.track.isOnRoad(b.car.group.position), gripMul: s.track.def.theme.gripMul, slipstream: slipFlags[bi + 1] },
             state === 'racing' || state === 'finished',
             playerProgress
           );
@@ -551,7 +775,26 @@ async function boot() {
     const slip = Math.abs(s.car.lateralSlip());
     const drifting = slip > 1.8 && speedKmh > 22;
     audio.setScreech(!surfacePlayer.onGrass && slip > 1.4 ? Math.min(1, (slip - 1.4) / 3) : 0);
-    audio.updateEngine(rpm, s.car.throttleNow, s.car.nitroActive);
+    audio.updateEngine(rpm, s.car.throttleNow, s.car.nitroActive, s.car.preset.pitch ?? 1);
+
+    // Suara lawan terdekat + doppler
+    if (s.bots.length > 0) {
+      let nearest: Bot | null = null;
+      let nd = Infinity;
+      for (const b of s.bots) {
+        const d = b.car.group.position.distanceTo(s.car.group.position);
+        if (d < nd) { nd = d; nearest = b; }
+      }
+      if (nearest) {
+        const bv = nearest.car.body.linvel();
+        const pv = s.car.body.linvel();
+        const dir = s.car.group.position.clone().sub(nearest.car.group.position).normalize();
+        const approach = (bv.x - pv.x) * dir.x + (bv.z - pv.z) * dir.z;
+        audio.updateOpponent(nearest.car.gearInfo().rpm, nd, approach);
+      }
+    } else {
+      audio.updateOpponent(0, 999, 0);
+    }
 
     if (simActive) {
       const velDir = new THREE.Vector3(s.car.body.linvel().x, 0, s.car.body.linvel().z);
@@ -600,14 +843,37 @@ async function boot() {
         if (crash > 0.3) s.driftComboTime = 0;
         if (s.driftEnd > 0 && now >= s.driftEnd) finishDrift();
       }
+
+      // Mode Checkpoint Rush: kejar gerbang sebelum waktu habis
+      if (s.mode === 'rush' && state === 'racing' && s.rushTime > 0) {
+        s.rushTime -= dt;
+        const prog = s.track.progressOf(s.car.group.position);
+        let dp = prog - (s.rushGateProg % 1);
+        if (dp > 0.5) dp -= 1;
+        if (dp < -0.5) dp += 1;
+        if (Math.abs(dp) < 0.012) {
+          s.rushGates++;
+          const bonus = Math.round(7 * (s.track.lapLength / 612));
+          s.rushTime += bonus;
+          audio.beep(true);
+          hud.showToast(t('rush_bonus', { s: String(bonus) }));
+          s.rushGateProg = (prog + 0.14 + Math.random() * 0.08) % 1;
+          if (s.rushGateMesh) positionRushGate(s.rushGateMesh, s.track, s.rushGateProg);
+        }
+        if (s.rushTime <= 0) finishRush();
+      }
     }
 
     // --- HUD ---
     let posText: string | null = null;
-    if (s.mode === 'race') {
+    if (s.mode === 'race' && s.phase === 'quali') {
+      posText = `⏱ ${t('quali_lap')}`;
+    } else if (s.mode === 'race') {
       const playerProg = s.lapTimer.lapCount + s.track.progressOf(s.car.group.position);
       const rank = 1 + s.bots.filter((b) => b.totalProgress() > playerProg).length;
       posText = `P${rank}/${s.bots.length + 1}`;
+    } else if (s.mode === 'rush') {
+      posText = `⏱${Math.max(0, Math.ceil(s.rushTime))} 🚩${s.rushGates}`;
     } else if (s.mode === 'drift') {
       const left = s.driftEnd > 0 ? Math.max(0, s.driftEnd - now) : DRIFT_DURATION_MS;
       const combo = 1 + Math.min(4, s.driftComboTime * 0.7);
@@ -620,7 +886,7 @@ async function boot() {
     if (s.ghostPlayer?.group.visible) dots.push({ pos: s.ghostPlayer.group.position, color: '#58c4ff' });
     hud.update(
       speedKmh, gear, s.lapTimer,
-      s.mode === 'race' ? RACE_LAPS : null,
+      s.mode === 'race' ? (s.phase === 'quali' ? 1 : s.raceOpts.laps) : null,
       posText, s.car.nitroCharge, s.car.nitroActive, dots
     );
 

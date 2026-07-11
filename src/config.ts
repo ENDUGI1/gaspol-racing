@@ -10,6 +10,8 @@ export interface Settings {
   lang: 'id' | 'en';
   reduceFx: boolean;
   playerName: string;
+  /** Posisi kustom tombol sentuh (persen viewport), diatur lewat layout editor */
+  btnLayout: Record<string, { x: number; y: number }>;
 }
 
 const SETTINGS_KEY = 'gaspol-settings';
@@ -21,6 +23,7 @@ const defaultSettings: Settings = {
   lang: 'id',
   reduceFx: false,
   playerName: '',
+  btnLayout: {},
 };
 
 export const settings: Settings = { ...defaultSettings, ...load(SETTINGS_KEY) };
@@ -34,11 +37,14 @@ export interface Stats {
   topSpeedKmh: number;
   nitroUses: number;
   racesWon: number;
+  racesFinished: number;
+  winsHard: number; // menang di kesulitan Sulit (untuk karir Legend)
 }
 
 const STATS_KEY = 'gaspol-stats';
 export const stats: Stats = {
   distanceM: 0, laps: 0, playMs: 0, topSpeedKmh: 0, nitroUses: 0, racesWon: 0,
+  racesFinished: 0, winsHard: 0,
   ...load(STATS_KEY),
 };
 let statsDirty = false;
@@ -54,6 +60,7 @@ export interface TrackProgress {
   ghost?: GhostData;
   played?: boolean;
   bestDrift?: number;
+  bestRush?: number;
 }
 export interface Progress {
   car: string;
@@ -94,6 +101,52 @@ export function unlockAchievement(id: string) {
   saveProgress();
   const a = ACHIEVEMENTS.find((x) => x.id === id);
   achievementListener?.(`${a?.icon ?? '🏅'} ${t('ach_' + id)}`);
+}
+
+// ---------- Karir / lisensi ----------
+export type License = 'none' | 'rookie' | 'pro' | 'legend';
+export interface CareerItem { key: string; done: boolean }
+export interface CareerTier { id: 'rookie' | 'pro' | 'legend'; items: CareerItem[]; done: boolean }
+
+/** Status karir dievaluasi langsung dari statistik & progres tersimpan */
+export function careerState(): { license: License; tiers: CareerTier[] } {
+  const tps = Object.values(progress.tracks);
+  const anyMedal = tps.some((t) => t.medal);
+  const silverUp = tps.filter((t) => t.medal === 'silver' || t.medal === 'gold').length;
+  const goldCount = tps.filter((t) => t.medal === 'gold').length;
+  const bestDrift = Math.max(0, ...tps.map((t) => t.bestDrift ?? 0));
+
+  const mk = (id: CareerTier['id'], items: [string, boolean][]): CareerTier => {
+    const its = items.map(([key, done]) => ({ key, done }));
+    return { id, items: its, done: its.every((i) => i.done) };
+  };
+  const tiers = [
+    mk('rookie', [
+      ['career_r1', stats.laps >= 1],
+      ['career_r2', anyMedal],
+      ['career_r3', stats.racesFinished >= 1],
+    ]),
+    mk('pro', [
+      ['career_p1', stats.racesWon >= 1],
+      ['career_p2', silverUp >= 2],
+      ['career_p3', bestDrift >= 8000],
+    ]),
+    mk('legend', [
+      ['career_l1', goldCount >= 2],
+      ['career_l2', stats.winsHard >= 1],
+      ['career_l3', bestDrift >= 16000],
+    ]),
+  ];
+  const license: License = tiers[2].done ? 'legend' : tiers[1].done ? 'pro' : tiers[0].done ? 'rookie' : 'none';
+  return { license, tiers };
+}
+
+/** Mobil terkunci lisensi? */
+export function carUnlocked(unlock?: 'rookie' | 'pro'): boolean {
+  if (!unlock) return true;
+  const lic = careerState().license;
+  if (unlock === 'rookie') return lic !== 'none';
+  return lic === 'pro' || lic === 'legend';
 }
 
 // ---------- Daily challenge ----------
@@ -207,6 +260,59 @@ const dict: Dict = {
   tut_done: { id: '🎓 Tutorial selesai, gaspol!', en: '🎓 Tutorial done, full throttle!' },
   // Lain-lain
   quality_auto: { id: '⚙️ Grafis diturunkan otomatis biar tetap lancar', en: '⚙️ Graphics auto-lowered to stay smooth' },
+  // Setup balapan
+  setup_title: { id: 'ATUR BALAPAN', en: 'RACE SETUP' },
+  setup_laps: { id: 'Jumlah lap', en: 'Laps' },
+  setup_diff: { id: 'Kesulitan AI', en: 'AI difficulty' },
+  diff_easy: { id: 'Mudah', en: 'Easy' },
+  diff_med: { id: 'Sedang', en: 'Medium' },
+  diff_hard: { id: 'Sulit', en: 'Hard' },
+  setup_quali: { id: 'Kualifikasi', en: 'Qualifying' },
+  setup_go: { id: 'GAS! 🏁', en: 'RACE! 🏁' },
+  quali_lap: { id: 'KUALIFIKASI', en: 'QUALIFYING' },
+  quali_result: { id: 'Grid: P{n}', en: 'Grid: P{n}' },
+  // Checkpoint Rush
+  play_rush: { id: 'CHECKPOINT RUSH', en: 'CHECKPOINT RUSH' },
+  rush_gates: { id: 'Gerbang', en: 'Gates' },
+  rush_best: { id: 'Gerbang terbanyak', en: 'Most gates' },
+  rush_bonus: { id: '+{s} detik!', en: '+{s} seconds!' },
+  // Karir
+  career: { id: 'KARIR', en: 'CAREER' },
+  license: { id: 'Lisensi', en: 'License' },
+  lic_none: { id: 'Pemula', en: 'Beginner' },
+  lic_rookie: { id: 'ROOKIE 🟢', en: 'ROOKIE 🟢' },
+  lic_pro: { id: 'PRO 🔵', en: 'PRO 🔵' },
+  lic_legend: { id: 'LEGEND 🟡', en: 'LEGEND 🟡' },
+  career_r1: { id: 'Selesaikan 1 lap', en: 'Finish 1 lap' },
+  career_r2: { id: 'Raih medali apa pun', en: 'Earn any medal' },
+  career_r3: { id: 'Selesaikan balapan vs AI', en: 'Finish a race vs AI' },
+  career_p1: { id: 'Menangkan balapan', en: 'Win a race' },
+  career_p2: { id: 'Perak di 2 sirkuit', en: 'Silver on 2 tracks' },
+  career_p3: { id: 'Skor drift 8.000', en: 'Drift score 8,000' },
+  career_l1: { id: 'Emas di 2 sirkuit', en: 'Gold on 2 tracks' },
+  career_l2: { id: 'Menang di kesulitan Sulit', en: 'Win on Hard difficulty' },
+  career_l3: { id: 'Skor drift 16.000', en: 'Drift score 16,000' },
+  car_locked: { id: '🔒 Butuh lisensi {lic}', en: '🔒 Requires {lic} license' },
+  // Track editor
+  editor: { id: 'TRACK EDITOR', en: 'TRACK EDITOR' },
+  ed_hint: { id: 'Ketuk kanvas untuk menaruh titik lintasan (min. 6)', en: 'Tap canvas to place track points (min. 6)' },
+  ed_undo: { id: '↩ HAPUS', en: '↩ UNDO' },
+  ed_clear: { id: '🗑 BERSIHKAN', en: '🗑 CLEAR' },
+  ed_play: { id: '▶ MAIN', en: '▶ PLAY' },
+  ed_share: { id: '🔗 SALIN LINK', en: '🔗 COPY LINK' },
+  ed_copied: { id: 'Link sirkuit tersalin!', en: 'Track link copied!' },
+  custom_track: { id: 'Sirkuit Buatan', en: 'Custom Track' },
+  play_custom: { id: '🔧 MAIN SIRKUIT DARI LINK', en: '🔧 PLAY LINKED TRACK' },
+  // Foto mode
+  photo: { id: '📷 FOTO MODE', en: '📷 PHOTO MODE' },
+  photo_hint: { id: 'Seret = putar • Scroll/cubit = zoom', en: 'Drag = orbit • Scroll/pinch = zoom' },
+  photo_save: { id: '📸 SIMPAN', en: '📸 SAVE' },
+  photo_exit: { id: '✖ KELUAR', en: '✖ EXIT' },
+  // Layout tombol
+  btn_layout: { id: 'Atur posisi tombol HP', en: 'Edit mobile buttons' },
+  btn_layout_hint: { id: 'Seret tombol ke posisi favoritmu', en: 'Drag buttons to your favorite spots' },
+  btn_reset: { id: 'RESET', en: 'RESET' },
+  done_btn: { id: '✔ SELESAI', en: '✔ DONE' },
 };
 
 export function t(key: string, vars?: Record<string, string>): string {

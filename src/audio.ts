@@ -130,16 +130,45 @@ export class GameAudio {
     schedule();
   }
 
-  /** Pitch & volume mesin dari RPM fake gearbox (dipanggil tiap frame) */
-  updateEngine(rpm: number, throttle: number, nitro: boolean) {
+  /** Pitch & volume mesin dari RPM fake gearbox; pitch = karakter suara per mobil */
+  updateEngine(rpm: number, throttle: number, nitro: boolean, pitch = 1) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const freq = 62 + rpm * 118 + (nitro ? 28 : 0);
+    const freq = (62 + rpm * 118 + (nitro ? 28 : 0)) * pitch;
     this.engineOsc.frequency.setTargetAtTime(freq, t, 0.06);
     this.engineOsc2.frequency.setTargetAtTime(freq / 2, t, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(320 + rpm * 950 + (nitro ? 500 : 0), t, 0.08);
+    this.engineFilter.frequency.setTargetAtTime((320 + rpm * 950 + (nitro ? 500 : 0)) * pitch, t, 0.08);
     const vol = 0.03 + rpm * 0.05 + throttle * 0.02 + (nitro ? 0.02 : 0);
     this.engineGain.gain.setTargetAtTime(vol, t, 0.08);
+  }
+
+  private oppOsc: OscillatorNode | null = null;
+  private oppGain: GainNode | null = null;
+
+  /**
+   * Suara mesin lawan terdekat + doppler sederhana.
+   * @param approach kecepatan mendekat (m/s, positif = mendekat -> pitch naik)
+   */
+  updateOpponent(rpm: number, dist: number, approach: number) {
+    if (!this.ctx) return;
+    if (!this.oppOsc) {
+      this.oppOsc = this.ctx.createOscillator();
+      this.oppOsc.type = 'sawtooth';
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      this.oppGain = this.ctx.createGain();
+      this.oppGain.gain.value = 0;
+      this.oppOsc.connect(lp);
+      lp.connect(this.oppGain);
+      this.oppGain.connect(this.sfxBus);
+      this.oppOsc.start();
+    }
+    const t = this.ctx.currentTime;
+    const doppler = 1 + Math.max(-0.22, Math.min(0.22, approach / 95));
+    this.oppOsc.frequency.setTargetAtTime((58 + rpm * 105) * doppler, t, 0.08);
+    const vol = Math.max(0, 1 - dist / 42) * 0.045;
+    this.oppGain!.gain.setTargetAtTime(vol, t, 0.1);
   }
 
   /** Intensitas decit ban 0..1 */

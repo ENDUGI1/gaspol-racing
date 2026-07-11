@@ -72,6 +72,32 @@
       text-shadow: 0 3px 0 rgba(0,0,0,.35), 0 6px 24px rgba(0,0,0,.4);
     }
     #center-text.big { font-size: 96px; }
+    #delta {
+      top: 46%; left: 50%; transform: translate(-50%, -50%) skewX(-6deg);
+      font-family: var(--display); font-size: 30px; display: none;
+      font-variant-numeric: tabular-nums;
+    }
+    #delta.good { color: #7ae582; }
+    #delta.bad { color: var(--red-hot); }
+
+    /* Mode foto & edit tombol */
+    #photo-ui {
+      position: fixed; inset: auto 0 18px 0; z-index: 40; display: none;
+      justify-content: center; gap: 10px; align-items: center;
+      color: var(--text); font-size: 13px;
+    }
+    body.photo #photo-ui { display: flex; }
+    #photo-ui button {
+      padding: 12px 22px; border: none; cursor: pointer; color: #fff;
+      font-family: var(--display); font-size: 15px; letter-spacing: 1px;
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+    }
+    #photo-save { background: var(--red); }
+    #photo-exit { background: rgba(255,255,255,.18); }
+    #photo-hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 40;
+      display: none; color: var(--muted); font-size: 13px; background: rgba(11,21,32,.8); padding: 8px 16px; }
+    body.photo #photo-hint { display: block; }
+    body.btnedit .tbtn, body.btnedit #joystick { outline: 2px dashed var(--amber); cursor: grab; }
     #speedo { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); width: 150px; height: 150px; }
     #minimap { position: fixed; top: 64px; right: 10px; width: 130px; height: 130px; opacity: .9; }
     #nitro {
@@ -324,6 +350,7 @@
     <div id="position"></div>
     <div id="wrongway"></div>
     <div id="center-text"></div>
+    <div id="delta"></div>
     <canvas id="speedo" width="150" height="150"></canvas>
     <canvas id="minimap" width="130" height="130"></canvas>
     <div id="nitro"><div id="nitro-fill"></div></div>
@@ -345,6 +372,11 @@
   </div>
 
   <div id="menu"></div>
+  <div id="photo-hint"></div>
+  <div id="photo-ui">
+    <button id="photo-save"></button>
+    <button id="photo-exit"></button>
+  </div>
   <!-- Toast di luar #hud biar tetap tampil di layar menu -->
   <div id="toast"></div>
 
