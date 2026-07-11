@@ -301,6 +301,8 @@ const dict: Dict = {
   ed_play: { id: '▶ MAIN', en: '▶ PLAY' },
   ed_share: { id: '🔗 SALIN LINK', en: '🔗 COPY LINK' },
   ed_copied: { id: 'Link sirkuit tersalin!', en: 'Track link copied!' },
+  ed_too_close: { id: '⚠ Lintasan terlalu berdempetan — dinding bakal menutup jalur. Geser/hapus titiknya.', en: '⚠ Track sections too close — walls will block the road. Move/remove points.' },
+  ed_drag_hint: { id: 'Ketuk = titik baru • Seret titik = geser • Titik 1 = start', en: 'Tap = new point • Drag point = move • Point 1 = start' },
   custom_track: { id: 'Sirkuit Buatan', en: 'Custom Track' },
   play_custom: { id: '🔧 MAIN SIRKUIT DARI LINK', en: '🔧 PLAY LINKED TRACK' },
   // Foto mode

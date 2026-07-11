@@ -97,7 +97,7 @@ export class TrackData {
   startYaw: number;
   lapLength = 0;
   def: TrackDef;
-  grandstandPos = new THREE.Vector3(); // untuk trigger sorak penonton
+  grandstandPos = new THREE.Vector3(9999, 0, 9999); // untuk trigger sorak (jauh = tidak ada tribun)
 
   constructor(def: TrackDef) {
     this.def = def;
@@ -173,7 +173,7 @@ export class TrackData {
   }
 }
 
-export interface Cone { body: RAPIER.RigidBody; mesh: THREE.Object3D }
+export interface Cone { body: RAPIER.RigidBody; mesh: THREE.Object3D; home: THREE.Vector3 }
 export interface BuiltTrack { track: TrackData; cones: Cone[] }
 
 /** Ribbon mengikuti lintasan: offset kiri-kanan dari garis tengah */
@@ -319,6 +319,19 @@ function yawToward(p: THREE.Vector3, target: THREE.Vector3): number {
   return Math.atan2(target.x - p.x, target.z - p.z);
 }
 
+/**
+ * Aman menaruh prop di posisi ini? Titik harus "milik" bagian lintasan ownIdx —
+ * kalau sampel terdekat ternyata bagian lintasan LAIN (trek memutar balik ke sini),
+ * prop bakal nongkrong di tengah jalan. Margin ekstra untuk footprint bangunan.
+ */
+function propSpotSafe(track: TrackData, pos: THREE.Vector3, ownIdx: number, extraMargin = 0): boolean {
+  const ni = track.nearestIndex(pos);
+  let di = Math.abs(ni - ((ownIdx % N) + N) % N);
+  di = Math.min(di, N - di);
+  if (di > 14) return false; // dekat bagian lintasan lain -> jangan
+  return track.distToCenter(pos) >= track.halfWidth + 1.5 + extraMargin;
+}
+
 /** Titik di sisi lintasan pada indeks tertentu */
 function sidePoint(track: TrackData, idx: number, side: 1 | -1, dist: number): THREE.Vector3 {
   const p = track.samples[idx % N];
@@ -331,17 +344,22 @@ function sidePoint(track: TrackData, idx: number, side: 1 | -1, dist: number): T
 function buildKitProps(track: TrackData, scene: THREE.Scene) {
   const hw = track.halfWidth;
 
-  // Tribun (2-3 buah di sisi kiri trek awal)
+  // Tribun (2-3 buah di sisi kiri trek awal) — hanya di titik yang aman
   const standA = kitModel('grandStandCovered');
   const standB = kitModel('grandStand');
   if (standA && standB) {
-    const mk = (idx: number): StaticTransform => {
+    const mk = (idx: number, m: THREE.Group, w: number): StaticTransform | null => {
       const p = sidePoint(track, idx, 1, hw + 11);
-      return { pos: p, yaw: yawToward(p, track.samples[idx % N]), scale: fitScale(standA, 13, 'x') };
+      if (!propSpotSafe(track, p, idx, 7)) return null;
+      return { pos: p, yaw: yawToward(p, track.samples[idx % N]), scale: fitScale(m, w, 'x') };
     };
-    placeStatic(scene, standA, [mk(10)]);
-    placeStatic(scene, standB, [mk(24), mk(38)].map((t) => ({ ...t, scale: fitScale(standB, 12, 'x') })));
-    track.grandstandPos.copy(sidePoint(track, 10, 1, hw + 11));
+    const a = mk(10, standA, 13);
+    if (a) {
+      placeStatic(scene, standA, [a]);
+      track.grandstandPos.copy(a.pos);
+    }
+    const bs = [mk(24, standB, 12), mk(38, standB, 12)].filter((x): x is StaticTransform => !!x);
+    if (bs.length) placeStatic(scene, standB, bs);
   } else {
     buildGrandstandFallback(track, scene);
   }
@@ -352,24 +370,29 @@ function buildKitProps(track: TrackData, scene: THREE.Scene) {
     if (!m) return;
     const idx = (N - 20 + i * 9) % N;
     const p = sidePoint(track, idx, -1, hw + 12);
+    if (!propSpotSafe(track, p, idx, 6)) return;
     placeStatic(scene, m, [{ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(m, 9, 'x') }]);
   });
 
   // Billboard & tenda di beberapa tikungan
   const billboard = kitModel('billboard');
   if (billboard) {
-    const trs: StaticTransform[] = [0.25, 0.55, 0.8].map((f) => {
+    const trs: StaticTransform[] = [];
+    for (const f of [0.25, 0.55, 0.8]) {
       const idx = Math.floor(f * N);
       const p = sidePoint(track, idx, -1, hw + 8);
-      return { pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(billboard, 6, 'y') };
-    });
-    placeStatic(scene, billboard, trs);
+      if (!propSpotSafe(track, p, idx, 3)) continue;
+      trs.push({ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(billboard, 6, 'y') });
+    }
+    if (trs.length) placeStatic(scene, billboard, trs);
   }
   const tent = kitModel('tentClosed');
   if (tent) {
     const idx = Math.floor(0.45 * N);
     const p = sidePoint(track, idx, 1, hw + 9);
-    placeStatic(scene, tent, [{ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(tent, 6, 'x') }]);
+    if (propSpotSafe(track, p, idx, 4)) {
+      placeStatic(scene, tent, [{ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(tent, 6, 'x') }]);
+    }
   }
 
   // Bendera papan catur mengapit garis finish
@@ -395,6 +418,11 @@ function buildNightLights(track: TrackData, scene: THREE.Scene) {
   for (let i = 0; i < N; i += 22) {
     const side = (Math.floor(i / 22) % 2 === 0 ? 1 : -1) as 1 | -1;
     const p = sidePoint(track, i, side, track.halfWidth + 2.4);
+    // Kalau titik ini ternyata lebih dekat ke bagian lintasan LAIN, tiang bakal di tengah jalan
+    const ni = track.nearestIndex(p);
+    let di = Math.abs(ni - i);
+    di = Math.min(di, N - di);
+    if (di > 14) continue;
     trs.push({ pos: p, yaw: yawToward(p, track.samples[i]), scale: postScale });
     const bulb = new THREE.SphereGeometry(0.32, 8, 6);
     // bohlam sedikit menjorok ke arah jalan
@@ -529,6 +557,7 @@ function buildGrandstandFallback(track: TrackData, scene: THREE.Scene) {
   const tan = track.tangents[idx];
   const left = new THREE.Vector3().crossVectors(UP, tan).normalize();
   const base = p.clone().add(left.multiplyScalar(track.halfWidth + 9));
+  if (!propSpotSafe(track, base, idx, 5)) return; // titik tidak aman, skip tribun
   const yaw = Math.atan2(tan.x, tan.z);
 
   const g = new THREE.Group();
@@ -598,10 +627,18 @@ function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.Scene): 
     left.crossVectors(UP, track.tangents[idx]).normalize();
     for (let k = -1; k <= 1; k++) {
       const pos = p.clone().add(left.clone().multiplyScalar(k * track.halfWidth * 0.5));
+      // Silinder (bukan cone) + CCD: stabil ditabrak & tidak "tembus" saat mobil kencang
       const body = world.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, 0.4, pos.z).setLinearDamping(0.5).setAngularDamping(0.8)
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(pos.x, 0.4, pos.z)
+          .setLinearDamping(1.2)
+          .setAngularDamping(1.6)
+          .setCcdEnabled(true)
       );
-      world.createCollider(RAPIER.ColliderDesc.cone(0.4, 0.25).setDensity(30).setFriction(0.7), body);
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.32, 0.18).setDensity(6).setFriction(0.8).setRestitution(0.1),
+        body
+      );
 
       const g = new THREE.Group();
       const pylon = kitModel('pylon');
@@ -620,7 +657,7 @@ function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.Scene): 
         g.add(cone, stripe);
       }
       scene.add(g);
-      cones.push({ body, mesh: g });
+      cones.push({ body, mesh: g, home: new THREE.Vector3(pos.x, 0.4, pos.z) });
     }
   }
   return cones;
@@ -668,6 +705,33 @@ function buildTrees(track: TrackData, scene: THREE.Scene) {
   const leaves = new THREE.Mesh(mergeGeometries(leafGeos), new THREE.MeshStandardMaterial({ color: th.tree }));
   leaves.castShadow = true;
   scene.add(trunks, leaves);
+}
+
+/**
+ * Cek apakah lintasan "menabrak dirinya sendiri": dua bagian trek yang bukan
+ * tetangga terlalu berdekatan sehingga dinding pembatas saling menutup jalur.
+ */
+export function trackSelfTooClose(points: [number, number][], halfWidth: number): boolean {
+  if (points.length < 3) return false;
+  const td = new TrackData({
+    id: '_check', name: '_check', halfWidth, points,
+    theme: TRACKS[0].theme,
+  });
+  const s = td.samples;
+  const n = s.length;
+  const minDist = (halfWidth + 2.5) * 2 + 1; // dua dinding + margin
+  const minDistSq = minDist * minDist;
+  const skip = 42; // abaikan tetangga di sepanjang kurva
+  for (let i = 0; i < n; i += 2) {
+    for (let j = i + skip; j < n; j += 2) {
+      const wrapGap = Math.min(j - i, n - (j - i));
+      if (wrapGap < skip) continue;
+      const dx = s[i].x - s[j].x;
+      const dz = s[i].z - s[j].z;
+      if (dx * dx + dz * dz < minDistSq) return true;
+    }
+  }
+  return false;
 }
 
 // Cache TrackData per definisi (untuk menu/medali tanpa membangun scene)

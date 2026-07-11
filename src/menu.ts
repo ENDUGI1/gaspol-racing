@@ -1,4 +1,4 @@
-import { TRACKS, medalTargets, trackDataOf, getDailyChallenge, TrackDef } from './track';
+import { TRACKS, TrackData, medalTargets, trackDataOf, getDailyChallenge, trackSelfTooClose, TrackDef } from './track';
 import { CARS } from './car';
 import { formatTime } from './lap';
 import {
@@ -230,8 +230,9 @@ export class Menu {
   showEditor() {
     this.show(`
       <h2>🔧 ${t('editor')}</h2>
-      <div class="daily">${t('ed_hint')}</div>
-      <canvas id="ed-canvas" width="380" height="300" style="background:rgba(255,255,255,.06);border:1px solid var(--line);cursor:crosshair;touch-action:none;max-width:100%"></canvas>
+      <div class="daily">${t('ed_hint')}<br /><small style="opacity:.75">${t('ed_drag_hint')}</small></div>
+      <canvas id="ed-canvas" width="380" height="300" style="background:#1c2e1e;border:1px solid var(--line);cursor:crosshair;touch-action:none;max-width:100%"></canvas>
+      <div id="ed-warn" style="color:var(--red-hot);font-size:12.5px;display:none"></div>
       <div class="mrow">
         <button class="mbtn" data-act="undo">${t('ed_undo')}</button>
         <button class="mbtn" data-act="clear">${t('ed_clear')}</button>
@@ -243,45 +244,110 @@ export class Menu {
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `);
     const canvas = this.el.querySelector<HTMLCanvasElement>('#ed-canvas')!;
+    const warn = this.el.querySelector<HTMLElement>('#ed-warn')!;
     const ctx = canvas.getContext('2d')!;
+    const SCALE = 0.68, CX = 190, CY = 150;
+    const HW = 8; // halfWidth sirkuit buatan
+    const toWorld = (): [number, number][] =>
+      this.editorPts.map(([x, y]) => [Math.round((x - CX) * SCALE), Math.round((y - CY) * SCALE)]);
+
+    let invalid = false;
     const draw = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const pts = this.editorPts;
-      if (pts.length >= 2) {
-        ctx.strokeStyle = '#ff4438';
-        ctx.lineWidth = 10;
-        ctx.lineJoin = 'round';
+
+      // Pratinjau kurva ASLI (Catmull-Rom yang sama dengan game), selebar jalan
+      if (pts.length >= 3) {
+        const td = new TrackData({ id: '_prev', name: '_prev', halfWidth: HW, points: toWorld(), theme: TRACKS[0].theme });
+        const path = td.samples.map((s) => [s.x / SCALE + CX, s.z / SCALE + CY]);
+        const stroke = (width: number, color: string, dash: number[] = []) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.lineJoin = 'round';
+          ctx.setLineDash(dash);
+          ctx.beginPath();
+          ctx.moveTo(path[0][0], path[0][1]);
+          for (const p of path) ctx.lineTo(p[0], p[1]);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.setLineDash([]);
+        };
+        stroke(((HW + 2.5) * 2) / SCALE, invalid ? 'rgba(255,68,56,.45)' : 'rgba(210,59,59,.30)'); // zona dinding
+        stroke((HW * 2) / SCALE, '#3a3a40');            // aspal
+        stroke(1.2, 'rgba(255,255,255,.8)', [6, 6]);    // garis tengah
+        // Panah start di titik pertama
+        const a = path[0], b = path[2] ?? path[1];
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        ctx.fillStyle = '#7ae582';
+        ctx.save();
+        ctx.translate(a[0], a[1]);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(10, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (pts.length === 2) {
+        ctx.strokeStyle = 'rgba(255,255,255,.4)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(pts[0][0], pts[0][1]);
-        for (const p of pts) ctx.lineTo(p[0], p[1]);
-        if (pts.length >= 3) ctx.closePath();
+        ctx.lineTo(pts[1][0], pts[1][1]);
         ctx.stroke();
       }
-      ctx.fillStyle = '#ffd166';
+
+      // Titik kontrol
       ctx.font = '11px sans-serif';
       pts.forEach(([x, y], i) => {
+        ctx.fillStyle = i === 0 ? '#7ae582' : '#ffd166';
         ctx.beginPath();
-        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillText(String(i + 1), x + 7, y - 6);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(String(i + 1), x + 8, y - 7);
       });
     };
-    draw();
-    canvas.addEventListener('pointerdown', (e) => {
-      if (this.editorPts.length >= 16) return;
+
+    const validate = () => {
+      invalid = this.editorPts.length >= 6 && trackSelfTooClose(toWorld(), HW);
+      warn.style.display = invalid ? 'block' : 'none';
+      warn.textContent = invalid ? t('ed_too_close') : '';
+      const playBtn = this.el.querySelector<HTMLElement>('[data-act="play"]');
+      if (playBtn) playBtn.style.opacity = invalid || this.editorPts.length < 6 ? '.4' : '1';
+      draw();
+    };
+    validate();
+
+    // Ketuk = titik baru; seret titik yang ada = geser
+    let dragIdx = -1;
+    const canvasPos = (e: PointerEvent): [number, number] => {
       const r = canvas.getBoundingClientRect();
       const sx = canvas.width / r.width;
-      this.editorPts.push([(e.clientX - r.left) * sx, (e.clientY - r.top) * sx]);
-      draw();
+      return [(e.clientX - r.left) * sx, (e.clientY - r.top) * sx];
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      const [x, y] = canvasPos(e);
+      dragIdx = this.editorPts.findIndex(([px, py]) => Math.hypot(px - x, py - y) < 12);
+      if (dragIdx === -1 && this.editorPts.length < 16) {
+        this.editorPts.push([x, y]);
+        dragIdx = this.editorPts.length - 1;
+      }
+      validate();
+      canvas.setPointerCapture(e.pointerId);
     });
-    const toWorld = (): [number, number][] =>
-      this.editorPts.map(([x, y]) => [Math.round((x - 190) * 0.68), Math.round((y - 150) * 0.68)]);
+    canvas.addEventListener('pointermove', (e) => {
+      if (dragIdx === -1) return;
+      this.editorPts[dragIdx] = canvasPos(e);
+      validate();
+    });
+    canvas.addEventListener('pointerup', () => { dragIdx = -1; });
+
     this.bind({
-      undo: () => { this.editorPts.pop(); draw(); },
-      clear: () => { this.editorPts = []; draw(); },
-      play: () => { if (this.editorPts.length >= 6) this.cb.onPlayCustom(toWorld()); },
+      undo: () => { this.editorPts.pop(); validate(); },
+      clear: () => { this.editorPts = []; validate(); },
+      play: () => { if (this.editorPts.length >= 6 && !invalid) this.cb.onPlayCustom(toWorld()); },
       share: () => {
-        if (this.editorPts.length < 6) return;
+        if (this.editorPts.length < 6 || invalid) return;
         const data = btoa(JSON.stringify(toWorld())).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         void navigator.clipboard?.writeText(`${location.origin}/?track=${data}`).then(() => {
           const btn = this.el.querySelector('[data-act="share"]');

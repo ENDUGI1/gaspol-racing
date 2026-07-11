@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Car, CARS, BOT_PRESETS, CarPreset } from './car';
 import {
   createTrack, TRACKS, TrackData, TrackDef, Cone, medalTargets, trackDataOf, getDailyChallenge,
+  trackSelfTooClose,
 } from './track';
 
 /** Gerbang Checkpoint Rush: dua pilar + palang menyala (dipindah-pindah, tidak dibuat ulang) */
@@ -164,6 +165,10 @@ async function boot() {
       startRace(trackId, carId, mode, undefined, opts);
     },
     onPlayCustom: (points) => {
+      if (trackSelfTooClose(points, 8)) {
+        hud.showToast(t('ed_too_close'));
+        return;
+      }
       const def: TrackDef = {
         id: 'custom', name: t('custom_track'), halfWidth: 8,
         points, theme: TRACKS[0].theme,
@@ -709,6 +714,13 @@ async function boot() {
     for (const b of s.bots) b.car.visualSync(alpha, dt);
     for (const c of s.cones) {
       const p = c.body.translation();
+      // Kerucut jatuh ke void / terlempar terlalu jauh -> kembalikan ke tempatnya
+      if (p.y < -2 || Math.abs(p.x) > 350 || Math.abs(p.z) > 350) {
+        c.body.setTranslation({ x: c.home.x, y: c.home.y, z: c.home.z }, true);
+        c.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+        c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
       const q = c.body.rotation();
       c.mesh.position.set(p.x, p.y, p.z);
       c.mesh.quaternion.set(q.x, q.y, q.z, q.w);
