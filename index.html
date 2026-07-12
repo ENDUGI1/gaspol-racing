@@ -235,6 +235,11 @@
     }
     #overlay .go.loading { background: #35506b; animation: none; }
     #overlay .hint { font-size: 13px; color: var(--muted); line-height: 1.8; position: relative; z-index: 1; }
+    .credit {
+      font-size: 11.5px; letter-spacing: 2px; color: var(--muted);
+      position: relative; z-index: 1; margin-top: 2px;
+    }
+    .credit b { color: var(--amber); font-family: var(--display); font-weight: 400; }
     @keyframes pulse { 50% { transform: scale(1.07); } }
     #overlay.hidden { display: none; }
 
@@ -388,6 +393,7 @@
       C = kamera &bull; V = spion &bull; R = reset &bull; Esc = pause &bull; Stik/gamepad didukung<br />
       HP: tombol sentuh / joystick / tilt (atur di Setelan)
     </div>
+    <div class="credit">© 2026 <b>DREZANTARA</b> &bull; anfauzan_</div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

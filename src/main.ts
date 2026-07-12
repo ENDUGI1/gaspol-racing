@@ -225,6 +225,7 @@ async function boot() {
   function enterPhoto() {
     if (!session) return;
     state = 'photo';
+    audio.silenceDriving();
     menu.hide();
     document.body.classList.add('photo');
     document.getElementById('photo-hint')!.textContent = t('photo_hint');
@@ -590,6 +591,7 @@ async function boot() {
 
   function quitToMenu() {
     destroySession();
+    audio.silenceDriving();
     document.body.classList.remove('racing');
     hud.showCenterText('');
     state = 'menu';
@@ -602,6 +604,7 @@ async function boot() {
   function pauseGame() {
     if (state !== 'racing') return;
     state = 'paused';
+    audio.silenceDriving();
     menu.showPause();
   }
 
@@ -958,16 +961,26 @@ async function boot() {
       const ahead = new THREE.Vector3(0, 0.8, lookBack ? -30 : 30).applyQuaternion(carQuat).add(carPos);
       camera.lookAt(ahead);
     } else {
-      const dist = mode === 'near' ? 6.2 : 9;
-      const height = mode === 'near' ? 3.1 : 4.5;
+      // Kamera hidup: menjauh saat ngebut, geser melihat ke dalam tikungan,
+      // dan menatap beberapa meter ke depan mobil (bukan mobilnya saja)
+      const speedFrac = Math.min(1, speedKmh / 130);
+      const dist = (mode === 'near' ? 6.2 : 9) + speedFrac * 1.7;
+      const height = (mode === 'near' ? 3.1 : 4.5) + speedFrac * 0.4;
       const fwd = s.car.forwardDir();
       fwd.y = 0;
       if (fwd.lengthSq() > 0.001) fwd.normalize();
+      const left = new THREE.Vector3(fwd.z, 0, -fwd.x);
       const dir = lookBack ? 1 : -1;
-      const desired = carPos.clone().addScaledVector(fwd, dir * dist).add(new THREE.Vector3(0, height, 0));
+      const desired = carPos.clone()
+        .addScaledVector(fwd, dir * dist)
+        .addScaledVector(left, -s.car.steerAngle * 2.4)
+        .add(new THREE.Vector3(0, height, 0));
       const k = 1 - Math.exp(-4.5 * dt);
       camera.position.lerp(desired, k);
-      camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.5, 0)), Math.min(1, k * 1.5));
+      const lookAhead = carPos.clone()
+        .addScaledVector(fwd, dir * -(1.5 + speedFrac * 4))
+        .add(new THREE.Vector3(0, 1.5, 0));
+      camTarget.lerp(lookAhead, Math.min(1, k * 1.5));
       camera.lookAt(camTarget);
     }
 

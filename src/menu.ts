@@ -89,6 +89,7 @@ export class Menu {
         <button class="mbtn" data-act="editor">🔧 ${t('editor')}</button>
         <button class="mbtn" data-act="settings">⚙️ ${t('settings')}</button>
       </div>
+      <div class="credit">© 2026 <b>DREZANTARA</b> • anfauzan_</div>
     `);
     this.bind({
       trial: () => this.showTracks('trial'),

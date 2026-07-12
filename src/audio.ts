@@ -177,6 +177,16 @@ export class GameAudio {
     this.screechGain.gain.setTargetAtTime(intensity * 0.12, this.ctx.currentTime, 0.05);
   }
 
+  /** Bungkam semua suara mengemudi (dipanggil saat pause/menu/foto mode) */
+  silenceDriving() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.engineGain.gain.cancelScheduledValues(t);
+    this.engineGain.gain.setTargetAtTime(0, t, 0.07);
+    this.screechGain.gain.setTargetAtTime(0, t, 0.07);
+    this.oppGain?.gain.setTargetAtTime(0, t, 0.07);
+  }
+
   /** Suara tabrakan: burst noise pendek */
   crash(intensity: number) {
     if (!this.ctx) return;

@@ -327,14 +327,23 @@ export class Car {
     return { gear: 1, rpm: 0.12 };
   }
 
-  update(dt: number, input: InputState, surface: Surface) {
-    this.throttleNow = input.throttle;
+  private throttleSmooth = 0;
 
-    // Setir halus; makin kencang makin kecil sudut maksimal biar stabil
+  update(dt: number, input: InputState, surface: Surface) {
+    // Gas dengan ramp halus (hindari sentakan on/off keyboard);
+    // rem langsung membatalkan sisa gas biar respons rem instan
+    if (input.brake > 0) this.throttleSmooth = 0;
+    this.throttleSmooth += (input.throttle - this.throttleSmooth) * Math.min(1, dt * 7);
+    if (input.throttle === 0 && this.throttleSmooth < 0.03) this.throttleSmooth = 0;
+    this.throttleNow = this.throttleSmooth;
+
+    // Setir halus; makin kencang makin kecil sudut maksimal biar stabil.
+    // Balik-ke-tengah 2.2x lebih cepat dari belok — rasanya jauh lebih responsif.
     const speed = Math.abs(this.forwardSpeed());
     const steerLimit = CFG.maxSteer / (1 + speed * 0.04);
     const target = input.steer * steerLimit;
-    const delta = CFG.steerSpeed * dt;
+    const centering = Math.abs(target) < Math.abs(this.steer);
+    const delta = CFG.steerSpeed * dt * (centering ? 2.2 : 1);
     this.steer = THREE.MathUtils.clamp(target, this.steer - delta, this.steer + delta);
     this.controller.setWheelSteering(0, this.steer);
     this.controller.setWheelSteering(1, this.steer);
@@ -356,9 +365,9 @@ export class Car {
     let brake = 0;
     const fwd = this.forwardSpeed();
     const maxSpd = this.nitroActive ? CFG.nitroMaxSpeed : CFG.maxSpeed;
-    if (input.throttle > 0) {
+    if (this.throttleSmooth > 0.01) {
       const falloff = THREE.MathUtils.clamp(1 - fwd / maxSpd, 0, 1);
-      engine = CFG.engineForce * this.preset.engineMul * input.throttle * falloff;
+      engine = CFG.engineForce * this.preset.engineMul * this.throttleSmooth * falloff;
       if (this.nitroActive) engine *= CFG.nitroBoost;
       if (surface.slipstream) engine *= 1.25; // drafting di belakang lawan
     } else if (input.brake > 0) {
@@ -391,6 +400,13 @@ export class Car {
       this.controller.setWheelBrake(3, 8);
       this.controller.setWheelFrictionSlip(2, frictionSlip * 0.22);
       this.controller.setWheelFrictionSlip(3, frictionSlip * 0.22);
+    }
+
+    // Stability assist ringan: redam putaran liar (spin-out) saat slip parah,
+    // TAPI jangan ganggu drift yang disengaja (rem tangan)
+    if (slip > 3.2 && !input.handbrake && speed > 8) {
+      const av = this.body.angvel();
+      this.body.setAngvel({ x: av.x, y: av.y * (1 - Math.min(0.35, dt * 4)), z: av.z }, true);
     }
 
     // Deteksi terbalik (untuk auto-reset)
