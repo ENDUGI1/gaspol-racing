@@ -19,6 +19,8 @@ export class Hud {
   private mapScale = 1;
   private mapOffset = { x: 0, y: 0 };
   private toastTimer: number | null = null;
+  private lastLapLabel = '';
+  private lastRank = '';
 
   constructor() {
     this.speedoCtx = (document.getElementById('speedo') as HTMLCanvasElement).getContext('2d')!;
@@ -58,13 +60,21 @@ export class Hud {
     const lapLabel = totalLaps !== null
       ? `${t('lap')} ${Math.min(lap.lapCount + 1, totalLaps)}/${totalLaps}`
       : `${t('lap')}: ${lap.lapCount}`;
-    this.lapsEl.textContent = lapLabel;
+    if (lapLabel !== this.lastLapLabel) {
+      this.lapsEl.textContent = lapLabel;
+      if (this.lastLapLabel) punch(this.lapsEl);
+      this.lastLapLabel = lapLabel;
+    }
     this.timesEl.innerHTML =
       `${t('time')}: ${formatTime(lap.started ? lap.current : null)}<br />` +
       `${t('last_lap')}: ${formatTime(lap.last)}<br />` +
       `${t('best_lap')}: ${formatTime(lap.best)}`;
 
     this.posEl.textContent = racePosition ?? '';
+    // Denyut saat posisi balapan berubah (menyalip / disalip) — hanya teks "P#/#"
+    const rank = racePosition?.match(/^P\d+/)?.[0] ?? '';
+    if (rank && rank !== this.lastRank && this.lastRank) punch(this.posEl, 1.35);
+    this.lastRank = rank;
     this.posEl.style.display = racePosition ? 'block' : 'none';
     this.wrongEl.style.display = lap.wrongWay ? 'block' : 'none';
     if (lap.wrongWay) this.wrongEl.textContent = t('wrong_way');
@@ -196,4 +206,15 @@ export class Hud {
     if (this.boostTimer) clearTimeout(this.boostTimer);
     this.boostTimer = window.setTimeout(() => el.classList.remove('show'), 900);
   }
+}
+
+/** Denyut singkat pada angka HUD yang berubah — mata langsung tertuju ke sana. */
+function punch(el: HTMLElement, scale = 1.25): void {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const base = getComputedStyle(el).transform;
+  const from = base === 'none' ? '' : base;
+  el.animate(
+    [{ transform: `${from} scale(${scale})` }, { transform: `${from} scale(1)` }],
+    { duration: 220, easing: 'cubic-bezier(.2,.9,.3,1.3)' }
+  );
 }

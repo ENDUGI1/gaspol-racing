@@ -1,5 +1,8 @@
 import { settings } from '../data/settings';
 
+/** ±6% variasi pitch: suara yang diulang persis terdengar murahan (efek senapan mesin). */
+const pitchVariance = () => 1 + (Math.random() - 0.5) * 0.12;
+
 // Semua suara disintesis WebAudio — tanpa file aset.
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -196,6 +199,7 @@ export class GameAudio {
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = pitchVariance();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 700;
@@ -217,6 +221,7 @@ export class GameAudio {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = pitchVariance();
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 1100;
@@ -243,6 +248,7 @@ export class GameAudio {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = pitchVariance();
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.Q.value = 2.5;
@@ -271,8 +277,9 @@ export class GameAudio {
 
     const osc = ctx.createOscillator();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(240, t);
-    osc.frequency.exponentialRampToValueAtTime(90, t + 0.08);
+    const v = pitchVariance();
+    osc.frequency.setValueAtTime(240 * v, t);
+    osc.frequency.exponentialRampToValueAtTime(90 * v, t + 0.08);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.05, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);

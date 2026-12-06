@@ -10,6 +10,9 @@ export interface Telemetry {
   drifting: boolean;
   onGrass: boolean;
   crash: number;
+  /** Event satu-frame. */
+  nitroStarted: boolean;
+  miniTurbo: boolean;
   gear: number;
   rpm: number;
   input: InputState;
@@ -28,6 +31,8 @@ export function readTelemetry(session: RaceSession, input: InputState, dt: numbe
     drifting: slip > 1.8 && speedKmh > 22,
     onGrass: session.playerOnGrass(),
     crash: car.consumeCrash(),
+    nitroStarted: car.consumeNitroStart(),
+    miniTurbo: car.consumeMiniTurbo(),
     gear,
     rpm,
     input,

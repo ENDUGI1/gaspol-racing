@@ -23,6 +23,8 @@ export class Input {
   private tiltSteer = 0;
   private tiltActive = false;
   private joySteer = 0;
+  private activeTouches = new Map<number, string | null>(); // id sentuhan -> id tombol
+  private resetJoystick: () => void = () => {};
   private prevPadButtons: boolean[] = [];
   private handlers: InputHandlers;
   enabled = true; // dimatikan saat countdown/menu
@@ -38,6 +40,10 @@ export class Input {
       if (e.code === 'Escape') handlers.onPause();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    // Pindah aplikasi / alt-tab: keyup & touchend tidak pernah datang -> lepaskan semua
+    // input, kalau tidak mobil terus ngegas/belok sendiri saat pemain kembali
+    window.addEventListener('blur', () => this.releaseAll());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseAll(); });
 
     document.getElementById('btn-reset')?.addEventListener('click', handlers.onReset);
     document.getElementById('btn-cam')?.addEventListener('click', handlers.onCamera);
@@ -96,6 +102,17 @@ export class Input {
     }
   }
 
+  /** Lepaskan semua tombol keyboard, sentuhan, dan joystick. */
+  releaseAll(): void {
+    this.keys.clear();
+    this.activeTouches.clear();
+    for (const [id, prop] of BUTTON_MAP) {
+      this.touch[prop] = false;
+      document.getElementById(id)?.classList.remove('active');
+    }
+    this.resetJoystick();
+  }
+
   /** Joystick analog: geser knob horizontal = steer analog */
   private bindJoystick() {
     const base = document.getElementById('joystick');
@@ -116,6 +133,7 @@ export class Input {
       knob.style.transform = 'translateX(0)';
       this.joySteer = 0;
     };
+    this.resetJoystick = end;
     base.addEventListener('touchstart', (e) => {
       e.preventDefault();
       activeId = e.changedTouches[0].identifier;
@@ -137,7 +155,7 @@ export class Input {
   private bindTouchArea() {
     const area = document.getElementById('touch');
     if (!area) return;
-    const active = new Map<number, string | null>(); // touch id -> id tombol
+    const active = this.activeTouches;
 
     const apply = () => {
       const pressed = new Set(active.values());

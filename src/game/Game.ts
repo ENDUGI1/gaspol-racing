@@ -18,12 +18,14 @@ import { Menu } from '../ui/menu';
 import { Input } from '../ui/input';
 import { ButtonLayoutEditor } from '../ui/ButtonLayoutEditor';
 import { GameAudio } from '../services/audio';
+import { haptic } from '../services/haptics';
 import { fetchTopGhost } from '../services/leaderboard';
 import { findCar } from '../entities/carPresets';
 import { findTrack, TRACKS, type TrackDef } from '../world/tracks';
 import { trackSelfTooClose } from '../world/TrackData';
 import { preloadAssets, resolveKitModels } from '../world/models';
 import { progress } from '../data/progress';
+import { settings } from '../data/settings';
 import { onAchievement } from '../data/achievements';
 import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
@@ -32,6 +34,9 @@ import { t } from '../core/i18n';
 type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
 
 const MAX_FRAME_DT = 0.05;
+const HITSTOP_MS = 70;         // jeda sesaat pada benturan keras: memberi "bobot"
+const HITSTOP_TIME_SCALE = 0.05;
+const HEAVY_CRASH = 0.7;
 const FLIP_RESET_S = 2.5;
 
 
@@ -62,6 +67,7 @@ export class Game implements ModeHost {
   private lastFrame = performance.now();
   private clockOffset = 0;
   private timers: number[] = [];
+  private hitstopLeft = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.pipeline = new RenderPipeline(canvas);
@@ -264,6 +270,8 @@ export class Game implements ModeHost {
   private fastForward(seconds: number): void {
     const stepMs = 1000 / 60;
     const steps = Math.round(seconds * 60);
+    // Mulai dari waktu terbaru: frame terakhir bisa tertinggal jauh kalau tab ter-throttle
+    this.lastFrame = Math.max(this.lastFrame, this.clock());
     for (let i = 0; i < steps; i++) this.tick(this.lastFrame + stepMs, false);
     this.clockOffset = this.lastFrame - performance.now();
   }
@@ -279,7 +287,10 @@ export class Game implements ModeHost {
       mode.onGo(now);
     }
 
-    session.simulate(dt, () => this.input.get(), this.state !== 'countdown');
+    // Hitstop: hanya simulasi yang melambat; kamera, HUD & efek tetap pakai waktu nyata
+    const simDt = this.hitstopLeft > 0 ? dt * HITSTOP_TIME_SCALE : dt;
+    this.hitstopLeft = Math.max(0, this.hitstopLeft - dt);
+    session.simulate(simDt, () => this.input.get(), this.state !== 'countdown');
     const tm = readTelemetry(session, this.input.get(), dt, now);
     const racing = this.state === 'racing';
 
@@ -312,16 +323,32 @@ export class Game implements ModeHost {
     this.audioDirector.update(session, tm, racing);
     session.fx.update(tm.dt, car, tm, this.pipeline.camera.position);
 
+    this.playFeedback(car, tm);
+  }
+
+  /**
+   * Tabel feedback per event — makin kuat event-nya, makin banyak lapisan:
+   * tabrakan = suara + trauma kamera + getar (+ hitstop & penyok kalau keras);
+   * boost = FOV punch + whoosh + getar ringan.
+   */
+  private playFeedback(car: RaceSession['car'], tm: Telemetry): void {
     if (tm.crash > 0) {
       this.audio.crash(tm.crash);
-      navigator.vibrate?.(Math.round(tm.crash * 90));
-      this.cameraRig.addShake(tm.crash * 0.5);
+      this.cameraRig.addTrauma(0.15 + tm.crash * 0.55);
+      haptic(120 + tm.crash * 160, tm.crash, tm.crash * 0.5);
       if (tm.crash > 0.35) car.applyDamage(tm.crash);
+      if (tm.crash > HEAVY_CRASH && !settings.reduceFx) this.hitstopLeft = HITSTOP_MS / 1000;
     }
-    if (car.consumeMiniTurbo()) {
+    if (tm.miniTurbo) {
       this.hud.showBoost();
       this.audio.whoosh();
-      this.cameraRig.addShake(0.12);
+      this.cameraRig.punchFov(6);
+      this.cameraRig.addTrauma(0.12);
+      haptic(120, 0.3, 0.5);
+    }
+    if (tm.nitroStarted) {
+      this.cameraRig.punchFov(4);
+      haptic(90, 0.2, 0.4);
     }
   }
 
@@ -413,6 +440,8 @@ export class Game implements ModeHost {
       quitToMenu: () => game.quitToMenu(),
       pause: () => game.pause(),
       fastForward: (seconds: number) => game.fastForward(seconds),
+      /** Instance mentah untuk inspeksi state privat saat debugging. */
+      instance: game,
       input: game.input,
       audio: game.audio,
     };

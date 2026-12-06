@@ -35,6 +35,7 @@ export class Car {
   private braking = false;
   private handbrakeDrift = 0; // durasi drift selama rem tangan ditahan
   private miniTurboFired = false;
+  private nitroStarted = false;
   private prevPos = new THREE.Vector3();
   private currPos = new THREE.Vector3();
   private prevQuat = new THREE.Quaternion();
@@ -152,7 +153,9 @@ export class Car {
     } else {
       this.driftTime = 0;
     }
+    const wasActive = this.nitroActive;
     this.nitroActive = input.nitro && this.nitroCharge > 0.05;
+    if (this.nitroActive && !wasActive) this.nitroStarted = true;
     if (this.nitroActive) this.nitroCharge = Math.max(0, this.nitroCharge - dt * 0.4);
   }
 
@@ -255,6 +258,13 @@ export class Car {
     const c = this.crashIntensity;
     this.crashIntensity = 0;
     return c;
+  }
+
+  /** True sekali tepat saat nitro mulai menyala. */
+  consumeNitroStart(): boolean {
+    const started = this.nitroStarted;
+    this.nitroStarted = false;
+    return started;
   }
 
   /** True sekali tepat saat mini-turbo menyala. */

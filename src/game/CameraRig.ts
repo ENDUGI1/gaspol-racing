@@ -6,11 +6,26 @@ export const CAMERA_MODES = ['chase', 'near', 'hood', 'cockpit'] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
 
 const BASE_FOV = 65;
+// Trauma-based shake: guncangan = trauma², jadi benturan kecil halus & besar terasa keras
+const TRAUMA_DECAY = 1.4;   // unit trauma per detik
+const SHAKE_OFFSET = 0.55;  // meter saat trauma penuh
+const SHAKE_ROLL = 0.06;    // radian saat trauma penuh
+const FOV_PUNCH_MAX = 10;
+const FOV_PUNCH_TAU = 0.2;  // detik
+
+/** Noise nilai deterministik di [-1, 1] (seed per sumbu supaya sumbu independen). */
+function pseudoNoise(t: number, seed: number): number {
+  const x = Math.sin(t * 12.9898 + seed * 78.233) * 43758.5453;
+  return (x - Math.floor(x)) * 2 - 1;
+}
 
 /** Kamera yang mengikuti mobil: chase/dekat/kap/kokpit, orbit saat finish, guncangan & FOV dinamis. */
 export class CameraRig {
   private modeIdx = 0;
-  private shake = 0;
+  private trauma = 0;
+  private shakeTime = 0;
+  private fovPunch = 0;
+  private speedFov = BASE_FOV;
   private orbitAngle = 0;
   private readonly lookTarget = new THREE.Vector3();
 
@@ -24,8 +39,14 @@ export class CameraRig {
     return this.mode;
   }
 
-  addShake(amount: number): void {
-    if (!settings.reduceFx) this.shake = Math.min(0.5, Math.max(this.shake, amount));
+  /** Tambah trauma (0..1). Rekomendasi: senggolan 0.15, tabrakan 0.4, tabrakan keras 0.7. */
+  addTrauma(amount: number): void {
+    if (!settings.reduceFx) this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /** Lonjakan FOV sesaat (derajat) — terasa seperti hentakan akselerasi. */
+  punchFov(degrees: number): void {
+    if (!settings.reduceFx) this.fovPunch = Math.min(FOV_PUNCH_MAX, this.fovPunch + degrees);
   }
 
   /** Langsung tempatkan kamera di belakang mobil (awal sesi). */
@@ -93,20 +114,30 @@ export class CameraRig {
     this.camera.lookAt(this.lookTarget);
   }
 
+  /** Dipanggil SETELAH posisi dasar kamera ditulis; offset tidak menumpuk antar frame. */
   private applyShake(dt: number): void {
-    if (this.shake <= 0.001) return;
-    this.camera.position.x += (Math.random() - 0.5) * this.shake;
-    this.camera.position.y += (Math.random() - 0.5) * this.shake;
-    this.shake *= Math.exp(-6 * dt);
+    this.shakeTime += dt;
+    this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY * dt);
+    if (this.trauma <= 0) return;
+    const shake = this.trauma * this.trauma;
+    const t = this.shakeTime * 32;
+    this.camera.position.x += SHAKE_OFFSET * shake * pseudoNoise(t, 1);
+    this.camera.position.y += SHAKE_OFFSET * shake * pseudoNoise(t, 2);
+    this.camera.rotateZ(SHAKE_ROLL * shake * pseudoNoise(t, 3));
   }
 
-  /** FOV melebar saat ngebut / boost — sensasi kecepatan. */
+  /** FOV melebar saat ngebut / boost (halus) + punch sesaat (langsung, tidak diredam). */
   private applyFov(dt: number, speedKmh: number, boosting: boolean): void {
     const target = settings.reduceFx
       ? BASE_FOV
       : BASE_FOV + Math.min(1, speedKmh / 130) * 12 + (boosting ? 6 : 0);
-    if (Math.abs(this.camera.fov - target) <= 0.05) return;
-    this.camera.fov += (target - this.camera.fov) * Math.min(1, dt * 5);
+    this.speedFov += (target - this.speedFov) * Math.min(1, dt * 5);
+    this.fovPunch *= Math.exp(-dt / FOV_PUNCH_TAU);
+    if (this.fovPunch < 0.01) this.fovPunch = 0;
+    const fov = this.speedFov + this.fovPunch;
+    if (Math.abs(this.camera.fov - fov) <= 0.01) return;
+    this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
   }
+
 }

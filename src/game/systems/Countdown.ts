@@ -1,6 +1,7 @@
 import type { Hud } from '../../ui/hud';
 import type { GameAudio } from '../../services/audio';
 import { t } from '../../core/i18n';
+import { haptic } from '../../services/haptics';
 
 const LIGHT_COUNT = 5;
 const FIRST_LIGHT_MS = 400;
@@ -42,7 +43,7 @@ export class Countdown {
       this.lit = shouldBeLit;
       this.hud.setStartLights(this.lit);
       this.audio.beep(false);
-      navigator.vibrate?.(30);
+      haptic(30, 1, 0);
     }
     return false;
   }

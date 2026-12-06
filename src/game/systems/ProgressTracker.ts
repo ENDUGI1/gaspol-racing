@@ -6,8 +6,6 @@ import type { Telemetry } from './Telemetry';
 
 /** Statistik pemain (jarak, waktu main, top speed, nitro) + achievement yang dipicu saat mengemudi. */
 export class ProgressTracker {
-  private nitroWasActive = false;
-
   markTrackPlayed(trackId: string): void {
     trackProgress(trackId).played = true;
     saveProgress();
@@ -29,10 +27,9 @@ export class ProgressTracker {
     if (tm.speedKmh >= 120) unlockAchievement('speed_120');
     if (stats.distanceM >= 100_000) unlockAchievement('dist_100km');
     if (car.driftTime > 3) unlockAchievement('drift_3s');
-    if (car.nitroActive && !this.nitroWasActive) {
+    if (tm.nitroStarted) {
       stats.nitroUses++;
       if (stats.nitroUses >= 10) unlockAchievement('nitro_10');
     }
-    this.nitroWasActive = car.nitroActive;
   }
 }
