@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TrackData } from './track';
+import type { TrackData } from './TrackData';
 
 // Lap dihitung dari kemajuan (progress 0..1) sepanjang lintasan.
 // Harus melewati 3 checkpoint (25%, 50%, 75%) lalu melintasi finish (wrap 0.9+ -> 0.1-).
@@ -26,14 +26,15 @@ export class LapTimer {
     return this.lapStart !== null;
   }
 
-  restart() {
-    this.lapStart = null;
-    this.passed = [false, false, false];
-    this.current = 0;
-    this.last = null;
-    this.lapCount = 0;
-    this.wrongTime = 0;
-    this.wrongWay = false;
+  /**
+   * Posisi balapan = lap sah + fraksi lintasan. Sebelum melintasi garis start
+   * pertama kali (grid ada di belakang garis) dihitung lap −1. Rumus yang sama
+   * dipakai pemain dan bot supaya urutan posisi selalu adil.
+   */
+  raceProgress(pos: THREE.Vector3): number {
+    const fraction = this.track.progressOf(pos);
+    const beforeStartLine = !this.started && fraction > 0.5;
+    return this.lapCount + fraction - (beforeStartLine ? 1 : 0);
   }
 
   update(pos: THREE.Vector3, now: number, speed: number, dt: number) {
@@ -68,12 +69,4 @@ export class LapTimer {
     }
     this.lastProgress = t;
   }
-}
-
-export function formatTime(ms: number | null): string {
-  if (ms === null) return '--:--.---';
-  const m = Math.floor(ms / 60000);
-  const s = Math.floor((ms % 60000) / 1000);
-  const t = Math.floor(ms % 1000);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(t).padStart(3, '0')}`;
 }

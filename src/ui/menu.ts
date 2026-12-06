@@ -1,37 +1,23 @@
-import { TRACKS, TrackData, medalTargets, trackDataOf, getDailyChallenge, trackSelfTooClose, TrackDef } from './track';
-import { CARS } from './car';
-import { formatTime } from './lap';
-import {
-  settings, saveSettings, progress, saveProgress, stats, ACHIEVEMENTS, t,
-  dailySeed, todayStr, careerState, carUnlocked,
-} from './config';
-import { fetchTop, leaderboardAvailable } from './leaderboard';
+import { TRACKS } from '../world/tracks';
+import { medalTargets, trackDataOf } from '../world/TrackData';
+import { CARS } from '../entities/carPresets';
+import { formatTime, escapeHtml } from '../core/format';
+import { t } from '../core/i18n';
+import { trackLinkUrl, type TrackPoints } from '../core/trackLink';
+import { settings, saveSettings } from '../data/settings';
+import { progress, saveProgress, stats } from '../data/progress';
+import { ACHIEVEMENTS } from '../data/achievements';
+import { careerState } from '../data/career';
+import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
+import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
+import type { Difficulty, RaceMode, RaceOpts, ResultData } from '../game/types';
 import { Input } from './input';
-
-export type RaceMode = 'trial' | 'race' | 'drift' | 'rush';
-
-export type Difficulty = 'easy' | 'med' | 'hard';
-export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean }
-
-export interface ResultData {
-  mode: RaceMode;
-  trackId: string;
-  lapTimes: number[];
-  newRecord: boolean;
-  medal: 'gold' | 'silver' | 'bronze' | null;
-  standings?: { name: string; you: boolean; finished: boolean }[];
-  playerWon?: boolean;
-  driftScore?: number;
-  driftGrade?: string;
-  driftBest?: number;
-  rushGates?: number;
-  rushBest?: number;
-}
+import { TrackEditor } from './TrackEditor';
 
 export interface MenuCallbacks {
   onStart: (trackId: string, carId: string, mode: RaceMode, opts?: RaceOpts) => void;
   onStartGhost: (trackId: string) => void;
-  onPlayCustom: (points: [number, number][]) => void;
+  onPlayCustom: (points: TrackPoints) => void;
   onPhoto: () => void;
   onEditButtons: () => void;
   onResume: () => void;
@@ -107,7 +93,7 @@ export class Menu {
   }
 
   /** Titik sirkuit dari URL ?track= (di-set main saat boot) */
-  linkedTrack: [number, number][] | null = null;
+  linkedTrack: TrackPoints | null = null;
 
   showTracks(mode: RaceMode) {
     const cards = TRACKS.map((def) => {
@@ -180,18 +166,12 @@ export class Menu {
   }
 
   showGarage() {
-    const cards = CARS.map((c) => {
-      const unlocked = carUnlocked(c.unlock);
-      const lockInfo = unlocked ? '' :
-        `<span style="color:var(--amber)">${t('car_locked', { lic: c.unlock === 'pro' ? t('lic_pro') : t('lic_rookie') })}</span>`;
-      return `
-      <button class="card ${progress.car === c.id ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-car="${c.id}" ${unlocked ? '' : 'data-locked=1'}>
+    const cards = CARS.map((c) => `
+      <button class="card ${progress.car === c.id ? 'selected' : ''}" data-car="${c.id}">
         <span class="swatch" style="background:#${c.color.toString(16).padStart(6, '0')}"></span>
         <b>${c.name} ${c.grassImmune ? '🌿' : ''}</b>
         <span>⚡ ${bar(c.engineMul, 0.9, 1.3)} &nbsp; 🛞 ${bar(c.gripMul, 0.8, 1.2)}</span>
-        ${lockInfo}
-      </button>`;
-    }).join('');
+      </button>`).join('');
     this.show(`
       <h2>${t('pick_car')}</h2>
       <div class="cards">${cards}</div>
@@ -199,7 +179,6 @@ export class Menu {
     `);
     this.el.querySelectorAll<HTMLElement>('[data-car]').forEach((b) =>
       b.addEventListener('click', () => {
-        if (b.dataset.locked) return;
         progress.car = b.dataset.car!;
         saveProgress();
         this.showGarage();
@@ -225,15 +204,15 @@ export class Menu {
     this.bind({ back: () => this.showMain() });
   }
 
-  /** Track editor: gambar titik kontrol di kanvas, main, atau bagikan via link */
-  private editorPts: [number, number][] = [];
+  /** Track editor: gambar titik kontrol di kanvas, main, atau bagikan via link. */
+  private editor = new TrackEditor();
 
   showEditor() {
     this.show(`
       <h2>🔧 ${t('editor')}</h2>
       <div class="daily">${t('ed_hint')}<br /><small style="opacity:.75">${t('ed_drag_hint')}</small></div>
-      <canvas id="ed-canvas" width="380" height="300" style="background:#1c2e1e;border:1px solid var(--line);cursor:crosshair;touch-action:none;max-width:100%"></canvas>
-      <div id="ed-warn" style="color:var(--red-hot);font-size:12.5px;display:none"></div>
+      <canvas id="ed-canvas" class="editor-canvas" width="380" height="300"></canvas>
+      <div id="ed-warn" class="editor-warn">${t('ed_too_close')}</div>
       <div class="mrow">
         <button class="mbtn" data-act="undo">${t('ed_undo')}</button>
         <button class="mbtn" data-act="clear">${t('ed_clear')}</button>
@@ -244,115 +223,23 @@ export class Menu {
       </div>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `);
-    const canvas = this.el.querySelector<HTMLCanvasElement>('#ed-canvas')!;
     const warn = this.el.querySelector<HTMLElement>('#ed-warn')!;
-    const ctx = canvas.getContext('2d')!;
-    const SCALE = 0.68, CX = 190, CY = 150;
-    const HW = 8; // halfWidth sirkuit buatan
-    const toWorld = (): [number, number][] =>
-      this.editorPts.map(([x, y]) => [Math.round((x - CX) * SCALE), Math.round((y - CY) * SCALE)]);
-
-    let invalid = false;
-    const draw = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const pts = this.editorPts;
-
-      // Pratinjau kurva ASLI (Catmull-Rom yang sama dengan game), selebar jalan
-      if (pts.length >= 3) {
-        const td = new TrackData({ id: '_prev', name: '_prev', halfWidth: HW, points: toWorld(), theme: TRACKS[0].theme });
-        const path = td.samples.map((s) => [s.x / SCALE + CX, s.z / SCALE + CY]);
-        const stroke = (width: number, color: string, dash: number[] = []) => {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = width;
-          ctx.lineJoin = 'round';
-          ctx.setLineDash(dash);
-          ctx.beginPath();
-          ctx.moveTo(path[0][0], path[0][1]);
-          for (const p of path) ctx.lineTo(p[0], p[1]);
-          ctx.closePath();
-          ctx.stroke();
-          ctx.setLineDash([]);
-        };
-        stroke(((HW + 2.5) * 2) / SCALE, invalid ? 'rgba(255,68,56,.45)' : 'rgba(210,59,59,.30)'); // zona dinding
-        stroke((HW * 2) / SCALE, '#3a3a40');            // aspal
-        stroke(1.2, 'rgba(255,255,255,.8)', [6, 6]);    // garis tengah
-        // Panah start di titik pertama
-        const a = path[0], b = path[2] ?? path[1];
-        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        ctx.fillStyle = '#7ae582';
-        ctx.save();
-        ctx.translate(a[0], a[1]);
-        ctx.rotate(ang);
-        ctx.beginPath();
-        ctx.moveTo(10, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      } else if (pts.length === 2) {
-        ctx.strokeStyle = 'rgba(255,255,255,.4)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        ctx.lineTo(pts[1][0], pts[1][1]);
-        ctx.stroke();
-      }
-
-      // Titik kontrol
-      ctx.font = '11px sans-serif';
-      pts.forEach(([x, y], i) => {
-        ctx.fillStyle = i === 0 ? '#7ae582' : '#ffd166';
-        ctx.beginPath();
-        ctx.arc(x, y, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.fillText(String(i + 1), x + 8, y - 7);
-      });
-    };
-
-    const validate = () => {
-      invalid = this.editorPts.length >= 6 && trackSelfTooClose(toWorld(), HW);
-      warn.style.display = invalid ? 'block' : 'none';
-      warn.textContent = invalid ? t('ed_too_close') : '';
-      const playBtn = this.el.querySelector<HTMLElement>('[data-act="play"]');
-      if (playBtn) playBtn.style.opacity = invalid || this.editorPts.length < 6 ? '.4' : '1';
-      draw();
-    };
-    validate();
-
-    // Ketuk = titik baru; seret titik yang ada = geser
-    let dragIdx = -1;
-    const canvasPos = (e: PointerEvent): [number, number] => {
-      const r = canvas.getBoundingClientRect();
-      const sx = canvas.width / r.width;
-      return [(e.clientX - r.left) * sx, (e.clientY - r.top) * sx];
-    };
-    canvas.addEventListener('pointerdown', (e) => {
-      const [x, y] = canvasPos(e);
-      dragIdx = this.editorPts.findIndex(([px, py]) => Math.hypot(px - x, py - y) < 12);
-      if (dragIdx === -1 && this.editorPts.length < 16) {
-        this.editorPts.push([x, y]);
-        dragIdx = this.editorPts.length - 1;
-      }
-      validate();
-      canvas.setPointerCapture(e.pointerId);
+    const playBtn = this.el.querySelector<HTMLElement>('[data-act="play"]')!;
+    const shareBtn = this.el.querySelector<HTMLElement>('[data-act="share"]')!;
+    this.editor.mount(this.el.querySelector<HTMLCanvasElement>('#ed-canvas')!, ({ ready, tooClose }) => {
+      warn.style.display = tooClose ? 'block' : 'none';
+      playBtn.classList.toggle('disabled', !ready);
+      shareBtn.classList.toggle('disabled', !ready);
     });
-    canvas.addEventListener('pointermove', (e) => {
-      if (dragIdx === -1) return;
-      this.editorPts[dragIdx] = canvasPos(e);
-      validate();
-    });
-    canvas.addEventListener('pointerup', () => { dragIdx = -1; });
 
     this.bind({
-      undo: () => { this.editorPts.pop(); validate(); },
-      clear: () => { this.editorPts = []; validate(); },
-      play: () => { if (this.editorPts.length >= 6 && !invalid) this.cb.onPlayCustom(toWorld()); },
+      undo: () => this.editor.undo(),
+      clear: () => this.editor.clear(),
+      play: () => { if (this.editor.status.ready) this.cb.onPlayCustom(this.editor.worldPoints()); },
       share: () => {
-        if (this.editorPts.length < 6 || invalid) return;
-        const data = btoa(JSON.stringify(toWorld())).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        void navigator.clipboard?.writeText(`${location.origin}/?track=${data}`).then(() => {
-          const btn = this.el.querySelector('[data-act="share"]');
-          if (btn) btn.textContent = t('ed_copied');
+        if (!this.editor.status.ready) return;
+        void navigator.clipboard?.writeText(trackLinkUrl(this.editor.worldPoints())).then(() => {
+          shareBtn.textContent = t('ed_copied');
         });
       },
       back: () => this.showMain(),
@@ -541,8 +428,4 @@ function bar(v: number, min: number, max: number): string {
   const frac = Math.max(0, Math.min(1, (v - min) / (max - min)));
   const full = Math.round(frac * 5);
   return '▮'.repeat(full) + '▯'.repeat(5 - full);
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

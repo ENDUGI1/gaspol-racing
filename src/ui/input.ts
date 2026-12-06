@@ -1,4 +1,4 @@
-import { settings, saveSettings, t } from './config';
+import { settings } from '../data/settings';
 
 export interface InputState {
   throttle: number;   // 0..1
@@ -17,6 +17,8 @@ export interface InputHandlers {
 
 export class Input {
   private keys = new Set<string>();
+  /** True saat editor tata letak aktif: sentuhan menggeser tombol, bukan mengemudi. */
+  touchSuspended = false;
   private touch = { left: false, right: false, gas: false, brake: false, nitro: false, drift: false };
   private tiltSteer = 0;
   private tiltActive = false;
@@ -78,8 +80,8 @@ export class Input {
   }
 
   /** Terapkan posisi tombol kustom dari Setelan */
-  applyButtonLayout() {
-    for (const id of [...BUTTON_MAP.map(([i]) => i), 'joystick']) {
+  applyButtonLayout(): void {
+    for (const id of TOUCH_CONTROL_IDS) {
       const el = document.getElementById(id);
       if (!el) continue;
       const p = settings.btnLayout[id];
@@ -92,64 +94,6 @@ export class Input {
         el.style.left = el.style.top = el.style.right = el.style.bottom = '';
       }
     }
-  }
-
-  private editingLayout = false;
-
-  /** Mode geser-tombol: seret tombol sentuh ke posisi favorit, simpan ke Setelan */
-  startLayoutEditor(onDone: () => void) {
-    this.editingLayout = true;
-    document.body.classList.add('touch', 'racing', 'btnedit');
-    this.applyControlScheme();
-
-    const bar = document.createElement('div');
-    bar.id = 'btnedit-bar';
-    bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;display:flex;gap:8px;align-items:center;background:rgba(11,21,32,.92);padding:10px 14px;border-left:3px solid #ffd166;color:#fff;font-size:13px';
-    bar.innerHTML = `<span>${t('btn_layout_hint')}</span>
-      <button id="btnedit-reset" style="padding:8px 14px;border:none;background:rgba(255,255,255,.15);color:#fff;cursor:pointer">${t('btn_reset')}</button>
-      <button id="btnedit-done" style="padding:8px 14px;border:none;background:#ff4438;color:#fff;font-weight:700;cursor:pointer">${t('done_btn')}</button>`;
-    document.body.appendChild(bar);
-
-    const targets = [...BUTTON_MAP.map(([i]) => i), 'joystick']
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => !!el);
-
-    let dragging: HTMLElement | null = null;
-    const onDown = (e: PointerEvent) => {
-      const el = (e.target as HTMLElement).closest?.('.tbtn, #joystick') as HTMLElement | null;
-      if (el) { dragging = el; e.preventDefault(); }
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      const x = ((e.clientX - dragging.offsetWidth / 2) / window.innerWidth) * 100;
-      const y = ((e.clientY - dragging.offsetHeight / 2) / window.innerHeight) * 100;
-      settings.btnLayout[dragging.id] = { x: +x.toFixed(1), y: +y.toFixed(1) };
-      dragging.style.left = x + '%';
-      dragging.style.top = y + '%';
-      dragging.style.right = 'auto';
-      dragging.style.bottom = 'auto';
-    };
-    const onUp = () => { dragging = null; };
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-
-    const cleanup = () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      bar.remove();
-      document.body.classList.remove('racing', 'btnedit');
-      if (!isTouchDevice()) document.body.classList.remove('touch');
-      this.editingLayout = false;
-      saveSettings();
-      onDone();
-    };
-    bar.querySelector('#btnedit-reset')!.addEventListener('click', () => {
-      settings.btnLayout = {};
-      this.applyButtonLayout();
-    });
-    bar.querySelector('#btnedit-done')!.addEventListener('click', cleanup);
   }
 
   /** Joystick analog: geser knob horizontal = steer analog */
@@ -209,7 +153,7 @@ export class Input {
       return btn?.id ?? null;
     };
     const onTouch = (e: TouchEvent) => {
-      if (this.editingLayout) return; // sedang mengatur posisi tombol
+      if (this.touchSuspended) return; // sedang mengatur posisi tombol
       if ((e.target as HTMLElement).closest?.('#joystick')) return; // joystick urus sendiri
       e.preventDefault();
       for (const t of e.changedTouches) {
@@ -311,3 +255,6 @@ const BUTTON_MAP: [string, keyof Input['touch']][] = [
   ['btn-nitro', 'nitro'],
   ['btn-drift', 'drift'],
 ];
+
+/** Semua elemen kontrol sentuh yang posisinya bisa digeser pemain. */
+export const TOUCH_CONTROL_IDS = [...BUTTON_MAP.map(([id]) => id), 'joystick'];

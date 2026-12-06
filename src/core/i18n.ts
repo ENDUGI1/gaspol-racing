@@ -1,167 +1,7 @@
-// Penyimpanan terpusat: setelan, statistik, progres pemain + kamus bahasa (ID/EN).
-// Semua persist ke localStorage.
+import { settings } from '../data/settings';
 
-// ---------- Setelan ----------
-export interface Settings {
-  controls: 'buttons' | 'tilt' | 'joystick';
-  quality: 'high' | 'low';
-  music: number; // 0..1
-  sfx: number;   // 0..1
-  lang: 'id' | 'en';
-  reduceFx: boolean;
-  playerName: string;
-  /** Posisi kustom tombol sentuh (persen viewport), diatur lewat layout editor */
-  btnLayout: Record<string, { x: number; y: number }>;
-}
-
-const SETTINGS_KEY = 'gaspol-settings';
-const defaultSettings: Settings = {
-  controls: 'buttons',
-  quality: 'high',
-  music: 0.7,
-  sfx: 0.9,
-  lang: 'id',
-  reduceFx: false,
-  playerName: '',
-  btnLayout: {},
-};
-
-export const settings: Settings = { ...defaultSettings, ...load(SETTINGS_KEY) };
-export function saveSettings() { save(SETTINGS_KEY, settings); }
-
-// ---------- Statistik ----------
-export interface Stats {
-  distanceM: number;
-  laps: number;
-  playMs: number;
-  topSpeedKmh: number;
-  nitroUses: number;
-  racesWon: number;
-  racesFinished: number;
-  winsHard: number; // menang di kesulitan Sulit (untuk karir Legend)
-}
-
-const STATS_KEY = 'gaspol-stats';
-export const stats: Stats = {
-  distanceM: 0, laps: 0, playMs: 0, topSpeedKmh: 0, nitroUses: 0, racesWon: 0,
-  racesFinished: 0, winsHard: 0,
-  ...load(STATS_KEY),
-};
-let statsDirty = false;
-export function markStatsDirty() { statsDirty = true; }
-export function flushStats() { if (statsDirty) { save(STATS_KEY, stats); statsDirty = false; } }
-setInterval(flushStats, 5000);
-
-// ---------- Progres (best lap, medali, ghost, mobil terpilih) ----------
-export interface GhostData { interval: number; frames: number[] } // [x,y,z,qx,qy,qz,qw] per frame
-export interface TrackProgress {
-  bestMs?: number;
-  medal?: 'gold' | 'silver' | 'bronze';
-  ghost?: GhostData;
-  played?: boolean;
-  bestDrift?: number;
-  bestRush?: number;
-}
-export interface Progress {
-  car: string;
-  tracks: Record<string, TrackProgress>;
-  achievements: string[];
-  dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
-  tutorialDone: boolean;
-}
-
-const PROGRESS_KEY = 'gaspol-progress';
-export const progress: Progress = {
-  car: 'merah', tracks: {}, achievements: [], dailyDone: '', tutorialDone: false,
-  ...load(PROGRESS_KEY),
-};
-export function saveProgress() { save(PROGRESS_KEY, progress); }
-export function trackProgress(trackId: string): TrackProgress {
-  if (!progress.tracks[trackId]) progress.tracks[trackId] = {};
-  return progress.tracks[trackId];
-}
-
-// ---------- Achievements ----------
-export const ACHIEVEMENTS: { id: string; icon: string }[] = [
-  { id: 'first_lap', icon: '🏁' },
-  { id: 'gold_medal', icon: '🥇' },
-  { id: 'race_win', icon: '🏆' },
-  { id: 'drift_3s', icon: '💨' },
-  { id: 'dist_100km', icon: '🛣️' },
-  { id: 'speed_120', icon: '⚡' },
-  { id: 'all_tracks', icon: '🗺️' },
-  { id: 'nitro_10', icon: '🔥' },
-];
-
-let achievementListener: ((text: string) => void) | null = null;
-export function onAchievement(fn: (text: string) => void) { achievementListener = fn; }
-export function unlockAchievement(id: string) {
-  if (progress.achievements.includes(id)) return;
-  progress.achievements.push(id);
-  saveProgress();
-  const a = ACHIEVEMENTS.find((x) => x.id === id);
-  achievementListener?.(`${a?.icon ?? '🏅'} ${t('ach_' + id)}`);
-}
-
-// ---------- Karir / lisensi ----------
-export type License = 'none' | 'rookie' | 'pro' | 'legend';
-export interface CareerItem { key: string; done: boolean }
-export interface CareerTier { id: 'rookie' | 'pro' | 'legend'; items: CareerItem[]; done: boolean }
-
-/** Status karir dievaluasi langsung dari statistik & progres tersimpan */
-export function careerState(): { license: License; tiers: CareerTier[] } {
-  const tps = Object.values(progress.tracks);
-  const anyMedal = tps.some((t) => t.medal);
-  const silverUp = tps.filter((t) => t.medal === 'silver' || t.medal === 'gold').length;
-  const goldCount = tps.filter((t) => t.medal === 'gold').length;
-  const bestDrift = Math.max(0, ...tps.map((t) => t.bestDrift ?? 0));
-
-  const mk = (id: CareerTier['id'], items: [string, boolean][]): CareerTier => {
-    const its = items.map(([key, done]) => ({ key, done }));
-    return { id, items: its, done: its.every((i) => i.done) };
-  };
-  const tiers = [
-    mk('rookie', [
-      ['career_r1', stats.laps >= 1],
-      ['career_r2', anyMedal],
-      ['career_r3', stats.racesFinished >= 1],
-    ]),
-    mk('pro', [
-      ['career_p1', stats.racesWon >= 1],
-      ['career_p2', silverUp >= 2],
-      ['career_p3', bestDrift >= 8000],
-    ]),
-    mk('legend', [
-      ['career_l1', goldCount >= 2],
-      ['career_l2', stats.winsHard >= 1],
-      ['career_l3', bestDrift >= 16000],
-    ]),
-  ];
-  const license: License = tiers[2].done ? 'legend' : tiers[1].done ? 'pro' : tiers[0].done ? 'rookie' : 'none';
-  return { license, tiers };
-}
-
-/** Mobil terkunci lisensi? */
-export function carUnlocked(unlock?: 'rookie' | 'pro'): boolean {
-  if (!unlock) return true;
-  const lic = careerState().license;
-  if (unlock === 'rookie') return lic !== 'none';
-  return lic === 'pro' || lic === 'legend';
-}
-
-// ---------- Daily challenge ----------
-export function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-/** PRNG deterministik dari tanggal — daily challenge sama untuk semua orang di hari yang sama */
-export function dailySeed(): number {
-  let h = 0;
-  for (const c of todayStr()) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return Math.abs(h);
-}
-
-// ---------- i18n ----------
+// Kamus dua bahasa (ID/EN). Kunci yang tidak ada dikembalikan apa adanya
+// supaya teks yang lupa diterjemahkan tetap terlihat, bukan kosong.
 type Dict = Record<string, { id: string; en: string }>;
 const dict: Dict = {
   // Menu utama
@@ -255,7 +95,7 @@ const dict: Dict = {
   // Tutorial
   tut_gas: { id: '💡 Tekan W / ▲ untuk gas!', en: '💡 Press W / ▲ to accelerate!' },
   tut_steer: { id: '💡 Belok pakai A-D / ◀ ▶', en: '💡 Steer with A-D / ◀ ▶' },
-  tut_handbrake: { id: '💡 Tahan SPASI di tikungan buat drift!', en: '💡 Hold SPACE in corners to drift!' },
+  tut_handbrake: { id: '💡 Tahan SPASI / DRIFT di tikungan — lepas = MINI-TURBO!', en: '💡 Hold SPACE / DRIFT in corners — release = MINI-TURBO!' },
   tut_nitro: { id: '💡 Drift mengisi nitro — tekan SHIFT / 🔥!', en: '💡 Drifting fills nitro — press SHIFT / 🔥!' },
   tut_done: { id: '🎓 Tutorial selesai, gaspol!', en: '🎓 Tutorial done, full throttle!' },
   // Lain-lain
@@ -292,7 +132,6 @@ const dict: Dict = {
   career_l1: { id: 'Emas di 2 sirkuit', en: 'Gold on 2 tracks' },
   career_l2: { id: 'Menang di kesulitan Sulit', en: 'Win on Hard difficulty' },
   career_l3: { id: 'Skor drift 16.000', en: 'Drift score 16,000' },
-  car_locked: { id: '🔒 Butuh lisensi {lic}', en: '🔒 Requires {lic} license' },
   // Track editor
   editor: { id: 'TRACK EDITOR', en: 'TRACK EDITOR' },
   ed_hint: { id: 'Ketuk kanvas untuk menaruh titik lintasan (min. 6)', en: 'Tap canvas to place track points (min. 6)' },
@@ -315,6 +154,9 @@ const dict: Dict = {
   btn_layout_hint: { id: 'Seret tombol ke posisi favoritmu', en: 'Drag buttons to your favorite spots' },
   btn_reset: { id: 'RESET', en: 'RESET' },
   done_btn: { id: '✔ SELESAI', en: '✔ DONE' },
+  // Mini-turbo
+  mini_turbo: { id: '⚡ MINI-TURBO!', en: '⚡ MINI-TURBO!' },
+  stuck_hint: { id: '💡 Nyangkut? Tekan R / ⟲ untuk kembali ke lintasan', en: '💡 Stuck? Press R / ⟲ to get back on track' },
 };
 
 export function t(key: string, vars?: Record<string, string>): string {
@@ -322,15 +164,4 @@ export function t(key: string, vars?: Record<string, string>): string {
   let s = entry ? entry[settings.lang] : key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
   return s;
-}
-
-// ---------- util localStorage ----------
-function load(key: string): Record<string, unknown> {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : {};
-  } catch { return {}; }
-}
-function save(key: string, val: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* storage penuh/di-block */ }
 }

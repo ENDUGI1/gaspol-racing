@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { GhostData } from './config';
-import type { Car } from './car';
+import type { GhostData } from '../data/progress';
+import type { Car } from './Car';
 
 const SAMPLE_MS = 100;
 

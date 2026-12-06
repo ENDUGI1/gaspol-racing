@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { LapTimer, formatTime } from './lap';
-import { t } from './config';
-import type { TrackData } from './track';
+import type { LapTimer } from '../world/LapTimer';
+import { formatTime } from '../core/format';
+import { t } from '../core/i18n';
+import type { TrackData } from '../world/TrackData';
 
 export interface MapDot { pos: THREE.Vector3; color: string }
 
@@ -174,5 +175,25 @@ export class Hud {
     el.textContent = text;
     el.style.display = text ? 'block' : 'none';
     el.classList.toggle('big', big);
+  }
+
+  /** Lampu start ala F1: n lampu menyala (0..5); null = sembunyikan. */
+  setStartLights(lit: number | null) {
+    const el = document.getElementById('startlights')!;
+    el.classList.toggle('show', lit !== null);
+    el.querySelectorAll('i').forEach((light, i) => light.classList.toggle('on', lit !== null && i < lit));
+  }
+
+  private boostTimer: number | null = null;
+
+  /** Badge singkat saat mini-turbo menyala. */
+  showBoost() {
+    const el = document.getElementById('boost')!;
+    el.textContent = t('mini_turbo');
+    el.classList.remove('show');
+    void el.offsetWidth; // restart animasi CSS
+    el.classList.add('show');
+    if (this.boostTimer) clearTimeout(this.boostTimer);
+    this.boostTimer = window.setTimeout(() => el.classList.remove('show'), 900);
   }
 }

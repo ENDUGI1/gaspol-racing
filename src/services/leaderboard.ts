@@ -1,4 +1,4 @@
-import type { GhostData } from './config';
+import type { GhostData } from '../data/progress';
 
 // Leaderboard global via Supabase REST (anon key memang publik, aman dengan RLS).
 // Kalau URL kosong, fitur global otomatis nonaktif (fallback lokal saja).

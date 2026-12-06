@@ -13,7 +13,9 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🗺️ **4 sirkuit bertema**: GP Nusantara, Pantai Sunset (ramp lompatan), Pegunungan Hujan (aspal licin), **Neon Malam** (headlight + lampu jalan + bintang)
 - 🏆 **Balapan vs 3 AI** dengan **kualifikasi**, pilihan lap (1/3/5), kesulitan (Mudah/Sedang/Sulit), **slipstream/drafting**, dan delta antar-lap ala F1
 - 💨 **Mode Drift** berskor (grade D–S) dan **Checkpoint Rush** (kejar gerbang waktu)
-- 🎖 **Karir Rookie → Pro → Legend** — tantangan berjenjang membuka mobil Hyper F1 & Rajawali 4x4 offroad
+- 🎖 **Karir Rookie → Pro → Legend** — 9 tantangan berjenjang; kelima mobil (termasuk Hyper F1 & Rajawali 4x4 offroad) terbuka sejak awal
+- ⚡ **Mini-turbo** ala kart — drift dengan rem tangan, lepas tepat di tikungan untuk dorongan ekstra
+- 🚦 **Start lampu ala F1** — lima lampu merah menyala lalu padam serentak, plus lampu rem mobil yang benar-benar menyala
 - 🏁 **Time Trial** lawan ghost sendiri atau **unduh ghost juara dunia** dari leaderboard
 - 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 8 achievements
 - 🔥 **Nitro** dari drift, asap ban, bekas ban, bodi penyok saat tabrakan, sorak penonton
@@ -63,16 +65,38 @@ npm run build
 
 Hasilnya di folder `dist/`, siap di-deploy ke hosting statis mana pun (Vercel, Netlify, GitHub Pages).
 
-## Struktur kode
+## Arsitektur
 
-| File | Isi |
-|---|---|
-| `src/main.ts` | Orkestrasi: state machine, game loop, kamera, efek |
-| `src/car.ts` | Fisika mobil + preset garasi (tuning di objek `CFG`) |
-| `src/track.ts` | 3 definisi sirkuit + generator jalan/dinding/kerbs/dll |
-| `src/bots.ts` | AI lawan |
-| `src/ghost.ts` | Rekam & putar ghost lap terbaik |
-| `src/menu.ts` | Semua layar menu |
-| `src/hud.ts` | Speedometer, minimap, HUD balapan |
-| `src/audio.ts` | Mesin, decit ban, musik (WebAudio) |
-| `src/config.ts` | Setelan, statistik, progres, i18n |
+Kode disusun per tanggung jawab (prinsip SOLID). Setiap mode permainan adalah
+kelas `GameMode` tersendiri (*Strategy pattern*) — menambah mode baru cukup
+membuat satu file di `src/game/modes/` dan mendaftarkannya di `createMode.ts`,
+tanpa menyentuh game loop.
+
+```
+src/
+├── main.ts                 bootstrap (13 baris)
+├── core/                   utilitas murni: storage, i18n, format waktu, konstanta, link sirkuit
+├── data/                   data pemain yang tersimpan: setelan, progres, achievement, karir, daily
+├── entities/
+│   ├── Car.ts              fisika kendaraan (gas, setir, drift, nitro, mini-turbo)
+│   ├── CarVisual.ts        tampilan mobil (model 3D, roda, kokpit, lampu rem, penyok)
+│   ├── carTuning.ts        semua angka handling di satu tempat
+│   ├── carPresets.ts       daftar mobil
+│   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
+├── world/                  data sirkuit, generator sirkuit, model 3D, partikel, gerbang rush
+├── game/
+│   ├── Game.ts             state machine + game loop (orkestrator)
+│   ├── RaceSession.ts      dunia satu balapan: fisika, sirkuit, mobil, bot, efek
+│   ├── RenderPipeline.ts   renderer, kualitas grafis, bloom
+│   ├── CameraRig.ts        kamera chase/kap/kokpit/orbit
+│   ├── PhotoMode.ts, LapTimer.ts, types.ts
+│   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Qualifying, Drift, Rush
+│   └── systems/            Countdown (lampu F1), AudioDirector, VehicleFx, ProgressTracker,
+│                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
+├── ui/                     HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
+└── services/               audio (WebAudio) & leaderboard (Supabase)
+```
+
+## Kredit
+
+Dibuat oleh **DREZANTARA** (anfauzan_). Model 3D: Kenney Racing Kit & car pack (CC0).

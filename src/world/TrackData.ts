@@ -1,0 +1,138 @@
+import * as THREE from 'three';
+import { TRACKS, type TrackDef } from './tracks';
+
+/** Jumlah titik sampel sepanjang lintasan. */
+export const TRACK_SAMPLES = 512;
+export const UP = new THREE.Vector3(0, 1, 0);
+const N = TRACK_SAMPLES;
+
+/** Target medali (ms) dihitung dari panjang lintasan — skala otomatis antar sirkuit */
+export function medalTargets(track: TrackData): { gold: number; silver: number; bronze: number } {
+  const len = track.lapLength;
+  return {
+    gold: Math.round((len / 21) * 1000),
+    silver: Math.round((len / 18) * 1000),
+    bronze: Math.round((len / 15) * 1000),
+  };
+}
+
+export class TrackData {
+  samples: THREE.Vector3[] = [];
+  tangents: THREE.Vector3[] = [];
+  startPos: THREE.Vector3;
+  startYaw: number;
+  lapLength = 0;
+  def: TrackDef;
+  grandstandPos = new THREE.Vector3(9999, 0, 9999); // untuk trigger sorak (jauh = tidak ada tribun)
+
+  constructor(def: TrackDef) {
+    this.def = def;
+    const curve = new THREE.CatmullRomCurve3(
+      def.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      true,
+      'centripetal'
+    );
+    const pts = curve.getSpacedPoints(N);
+    pts.pop(); // titik terakhir == titik pertama
+    this.samples = pts;
+    for (let i = 0; i < N; i++) {
+      const prev = this.samples[(i - 1 + N) % N];
+      const next = this.samples[(i + 1) % N];
+      this.tangents.push(next.clone().sub(prev).normalize());
+      this.lapLength += this.samples[i].distanceTo(this.samples[(i + 1) % N]);
+    }
+    const si = N - 6;
+    const tan = this.tangents[si];
+    this.startPos = this.samples[si].clone().add(new THREE.Vector3(0, 0.8, 0));
+    this.startYaw = Math.atan2(tan.x, tan.z);
+  }
+
+  get halfWidth() { return this.def.halfWidth; }
+
+  nearestIndex(pos: THREE.Vector3): number {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < N; i++) {
+      const s = this.samples[i];
+      const dx = pos.x - s.x;
+      const dz = pos.z - s.z;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  distToCenter(pos: THREE.Vector3): number {
+    const s = this.samples[this.nearestIndex(pos)];
+    return Math.hypot(pos.x - s.x, pos.z - s.z);
+  }
+
+  /** Kemajuan sepanjang lintasan, 0..1 (garis finish di 0) */
+  progressOf(pos: THREE.Vector3): number {
+    return this.nearestIndex(pos) / N;
+  }
+
+  isOnRoad(pos: THREE.Vector3): boolean {
+    return this.distToCenter(pos) <= this.halfWidth + 0.3;
+  }
+
+  /** Kelengkungan di sampel i (radian selisih arah dalam ±4 sampel) */
+  curvatureAt(i: number): number {
+    const a = this.tangents[(i - 4 + N) % N];
+    const b = this.tangents[(i + 4) % N];
+    const cross = a.z * b.x - a.x * b.z;
+    const dot = a.x * b.x + a.z * b.z;
+    return Math.atan2(cross, dot); // >0 belok kiri
+  }
+
+  /** Titik spawn grid balapan: slot 0 = terdepan */
+  gridSlot(slot: number): { pos: THREE.Vector3; yaw: number } {
+    const idx = (N - 8 - slot * 5 + N) % N;
+    const s = this.samples[idx];
+    const tan = this.tangents[idx];
+    const left = new THREE.Vector3().crossVectors(UP, tan).normalize();
+    const side = slot % 2 === 0 ? 1 : -1;
+    return {
+      pos: s.clone().add(left.multiplyScalar(side * this.halfWidth * 0.4)).add(new THREE.Vector3(0, 0.8, 0)),
+      yaw: Math.atan2(tan.x, tan.z),
+    };
+  }
+}
+
+/**
+ * Cek apakah lintasan "menabrak dirinya sendiri": dua bagian trek yang bukan
+ * tetangga terlalu berdekatan sehingga dinding pembatas saling menutup jalur.
+ */
+export function trackSelfTooClose(points: [number, number][], halfWidth: number): boolean {
+  if (points.length < 3) return false;
+  const td = new TrackData({
+    id: '_check', name: '_check', halfWidth, points,
+    theme: TRACKS[0].theme,
+  });
+  const s = td.samples;
+  const n = s.length;
+  const minDist = (halfWidth + 2.5) * 2 + 1; // dua dinding + margin
+  const minDistSq = minDist * minDist;
+  const skip = 42; // abaikan tetangga di sepanjang kurva
+  for (let i = 0; i < n; i += 2) {
+    for (let j = i + skip; j < n; j += 2) {
+      const wrapGap = Math.min(j - i, n - (j - i));
+      if (wrapGap < skip) continue;
+      const dx = s[i].x - s[j].x;
+      const dz = s[i].z - s[j].z;
+      if (dx * dx + dz * dz < minDistSq) return true;
+    }
+  }
+  return false;
+}
+
+// Cache TrackData per definisi (untuk menu/medali tanpa membangun scene)
+const trackDataCache = new Map<string, TrackData>();
+export function trackDataOf(def: TrackDef): TrackData {
+  let td = trackDataCache.get(def.id);
+  if (!td) {
+    td = new TrackData(def);
+    trackDataCache.set(def.id, td);
+  }
+  return td;
+}

@@ -1,0 +1,35 @@
+import type { RaceSession } from '../RaceSession';
+import type { InputState } from '../../ui/input';
+
+/** Ringkasan keadaan mobil pemain di satu frame — dihitung sekali, dipakai semua sistem. */
+export interface Telemetry {
+  dt: number;
+  now: number;
+  speedKmh: number;
+  slip: number;
+  drifting: boolean;
+  onGrass: boolean;
+  crash: number;
+  gear: number;
+  rpm: number;
+  input: InputState;
+}
+
+export function readTelemetry(session: RaceSession, input: InputState, dt: number, now: number): Telemetry {
+  const car = session.car;
+  const speedKmh = car.speedKmh();
+  const slip = Math.abs(car.lateralSlip());
+  const { gear, rpm } = car.gearInfo();
+  return {
+    dt,
+    now,
+    speedKmh,
+    slip,
+    drifting: slip > 1.8 && speedKmh > 22,
+    onGrass: session.playerOnGrass(),
+    crash: car.consumeCrash(),
+    gear,
+    rpm,
+    input,
+  };
+}

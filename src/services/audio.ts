@@ -1,4 +1,4 @@
-import { settings } from './config';
+import { settings } from '../data/settings';
 
 // Semua suara disintesis WebAudio — tanpa file aset.
 export class GameAudio {
@@ -11,7 +11,6 @@ export class GameAudio {
   private engineOsc2!: OscillatorNode;
   private engineFilter!: BiquadFilterNode;
   private screechGain!: GainNode;
-  private musicTimer: number | null = null;
   muted = false;
 
   /** Harus dipanggil dari gesture user (klik/ketuk) */
@@ -125,7 +124,7 @@ export class GameAudio {
         nextTime += stepDur;
         step++;
       }
-      this.musicTimer = window.setTimeout(schedule, 120);
+      window.setTimeout(schedule, 120);
     };
     schedule();
   }
@@ -231,6 +230,32 @@ export class GameAudio {
     bp.connect(g);
     g.connect(this.sfxBus);
     src.start();
+  }
+
+  /** Whoosh mini-turbo: noise yang disapu naik lewat bandpass. */
+  whoosh() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const dur = 0.45;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.5;
+    bp.frequency.setValueAtTime(500, t);
+    bp.frequency.exponentialRampToValueAtTime(2600, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxBus);
+    src.start(t);
   }
 
   /** Blip pindah gigi: gain mesin dip sesaat + klik pendek */
