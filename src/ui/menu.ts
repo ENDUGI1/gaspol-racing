@@ -1,4 +1,4 @@
-import { findTrack, reverseTrack, TRACKS } from '../world/tracks';
+import { baseTrackId, findTrack, reverseTrack, TRACKS } from '../world/tracks';
 import { trackDataOf } from '../world/TrackData';
 import { medalTargets } from '../data/medals';
 import { CARS } from '../entities/carPresets';
@@ -415,8 +415,13 @@ export class Menu {
   }
 
   showScoreboard(trackId: string) {
-    const tabs = TRACKS.map((d) =>
-      `<button class="tab ${d.id === trackId ? 'on' : ''}" data-tab="${d.id}">${d.name}</button>`).join('');
+    const original = findTrack(baseTrackId(trackId));
+    const mirrored = reverseTrack(original);
+    const reversed = trackId === mirrored.id;
+    const tab = (id: string, label: string) =>
+      `<button class="tab ${id === trackId ? 'on' : ''}" data-tab="${id}">${label}</button>`;
+    const tabs = TRACKS.map((d) => tab(reversed ? reverseTrack(d).id : d.id, d.name)).join('');
+    const directions = tab(original.id, t('dir_normal')) + tab(mirrored.id, t('dir_reversed'));
     const tp = progress.tracks[trackId] ?? {};
     const localRow = tp.bestMs
       ? `<tr><td>1</td><td>${escapeHtml(settings.playerName || t('you'))}</td><td>${formatTime(tp.bestMs)}</td></tr>`
@@ -424,6 +429,7 @@ export class Menu {
     this.show(`
       <h2 class="painted">${t('scoreboard')}</h2>
       <div class="tabs">${tabs}</div>
+      <div class="tabs">${directions}</div>
       <h3>${t('lb_local')}</h3>
       <table class="lb">${localRow}</table>
       <h3>${t('lb_global')}</h3>

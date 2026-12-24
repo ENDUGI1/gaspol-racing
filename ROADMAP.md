@@ -191,10 +191,10 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Bangunan buatan sendiri** — tribun, pit, warung kopi, billboard, lampu, umbul-umbul berkibar
 - [x] **Aset unduhan dikeluarkan** dari game
 - [x] **Identitas UI baru** bergaya spanduk warung: font, warna, ikon, HUD, semua layar menu, tata letak HP tegak & rebah
+- [x] **Papan skor global untuk semua sirkuit** — Neon Malam & keempat sirkuit terbalik ikut dilombakan
 - [x] **Rekor dimulai dari nol** — fisika berubah, waktu lama tidak sebanding (data lama tidak dihapus)
 
 ### Kandidat berikutnya
-- [ ] Izinkan `malam` & sirkuit terbalik di tabel leaderboard global (sekarang ditolak database)
 - [ ] Rekam ulang `public/gameplay.gif` dengan grafis baru
 - [ ] Elevasi lintasan (tanjakan & turunan)
 

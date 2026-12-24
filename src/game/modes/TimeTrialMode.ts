@@ -10,7 +10,7 @@ import { unlockAchievement } from '../../data/achievements';
 import { dailySeed, todayStr, getDailyChallenge } from '../../data/daily';
 import { settings } from '../../data/settings';
 import { medalTargets } from '../../data/medals';
-import { TRACKS } from '../../world/tracks';
+import { isOfficialTrack } from '../../world/tracks';
 import { DEV } from '../../core/constants';
 import { submitTime, leaderboardAvailable } from '../../services/leaderboard';
 import { formatShort } from '../../core/format';
@@ -74,8 +74,7 @@ export class TimeTrialMode extends BaseMode {
     this.ghost?.dispose(this.session.scene);
     this.ghost = new GhostPlayer(this.session.scene, record.ghost);
     this.host.hud.showToast(`${t('new_record')} ${formatShort(ms)}`, 'star');
-    const official = TRACKS.some((d) => d.id === this.request.trackId); // papan global hanya untuk sirkuit asli arah normal
-    if (leaderboardAvailable() && !DEV && official) { // sesi dev/autopilot jangan mengotori papan skor global
+    if (leaderboardAvailable() && !DEV && isOfficialTrack(this.request.trackId)) { // sesi dev/autopilot jangan mengotori papan skor global
       void submitTime(this.request.trackId, settings.playerName || 'Racer', ms, record.ghost).catch(() => {});
     }
   }

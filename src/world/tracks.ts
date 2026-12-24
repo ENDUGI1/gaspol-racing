@@ -129,6 +129,11 @@ export function baseTrackId(id: string): string {
   return id.endsWith(REVERSED) ? id.slice(0, -REVERSED.length) : id;
 }
 
+/** Sirkuit bawaan (dua arah); yang digambar pemain sendiri tidak ikut papan skor global. */
+export function isOfficialTrack(id: string): boolean {
+  return TRACKS.some((d) => d.id === baseTrackId(id));
+}
+
 export function findTrack(id: string): TrackDef {
   const def = TRACKS.find((d) => d.id === baseTrackId(id)) ?? TRACKS[0];
   return id.endsWith(REVERSED) ? reverseTrack(def) : def;
