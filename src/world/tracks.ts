@@ -1,14 +1,27 @@
+export type Biome = 'park' | 'beach' | 'mountain' | 'city';
+
 export interface TrackTheme {
-  sky: number;
+  /** Menentukan terrain, vegetasi, dan bangunan di sekitar sirkuit. */
+  biome: Biome;
+  sky: {
+    top: number;
+    /** Juga dipakai sebagai warna kabut supaya cakrawala menyatu. */
+    horizon: number;
+    cloudLight: number;
+    cloudShade: number;
+    /** Tutupan awan 0..1. */
+    clouds: number;
+  };
+  sun: { dir: [number, number, number]; color: number; intensity: number };
+  /** Kekuatan cahaya sekitar & pantulan dari langit. */
+  ambient: number;
+  exposure: number;
+  fog: [near: number, far: number];
   ground: number;
   road: number;
-  tree: number;
-  trunk: number;
-  fogFar: number;
-  sunColor: number;
+  shoulder: number;
   rain?: boolean;
-  night?: boolean;   // malam: bintang, lampu jalan, headlight
-  cloudTint?: number;
+  night?: boolean;
   gripMul: number; // pengali cengkeraman ban di aspal (hujan < 1)
 }
 
@@ -32,7 +45,13 @@ export const TRACKS: TrackDef[] = [
       [65, 65], [25, 75], [-15, 60], [-45, 80], [-80, 65], [-95, 30],
       [-80, -5], [-50, -20], [-65, -50], [-40, -75],
     ],
-    theme: { sky: 0x87ceeb, ground: 0x3d8b3d, road: 0x3a3a40, tree: 0x2e6b2e, trunk: 0x6b4226, fogFar: 320, sunColor: 0xffffff, gripMul: 1 },
+    theme: {
+      biome: 'park',
+      sky: { top: 0x2a6fd0, horizon: 0xbfdcf2, cloudLight: 0xffffff, cloudShade: 0x9db4cc, clouds: 0.5 },
+      sun: { dir: [0.55, 0.62, 0.35], color: 0xfff1d6, intensity: 3.4 },
+      ambient: 0.9, exposure: 1.0, fog: [140, 620],
+      ground: 0x4f7d34, road: 0x86868c, shoulder: 0x8d8468, gripMul: 1,
+    },
     conesAt: [0.3, 0.62],
   },
   {
@@ -43,7 +62,13 @@ export const TRACKS: TrackDef[] = [
       [0, -90], [70, -95], [120, -60], [130, 0], [110, 55], [60, 90],
       [0, 100], [-60, 88], [-110, 55], [-130, -5], [-110, -60], [-55, -92],
     ],
-    theme: { sky: 0xffb37a, ground: 0xd9c27e, road: 0x44444a, tree: 0x3aa06b, trunk: 0x8a6a3c, fogFar: 380, sunColor: 0xffd9a0, gripMul: 1 },
+    theme: {
+      biome: 'beach',
+      sky: { top: 0x35508f, horizon: 0xffb27d, cloudLight: 0xffd9b0, cloudShade: 0xb56a78, clouds: 0.52 },
+      sun: { dir: [0.62, 0.3, 0.72], color: 0xffbe85, intensity: 4.2 },
+      ambient: 1.25, exposure: 1.1, fog: [180, 900],
+      ground: 0xdcc08a, road: 0x9a918a, shoulder: 0xd8b67c, gripMul: 1,
+    },
     rampsAt: [0.3, 0.75],
   },
   {
@@ -55,7 +80,13 @@ export const TRACKS: TrackDef[] = [
       [10, 30], [-15, 55], [5, 80], [-30, 90], [-60, 65], [-45, 40],
       [-70, 20], [-50, -5], [-75, -25], [-45, -50],
     ],
-    theme: { sky: 0x9aa7b8, ground: 0x2f5d34, road: 0x33333a, tree: 0x1e4a28, trunk: 0x4a3520, fogFar: 180, sunColor: 0xcfd6e0, rain: true, gripMul: 0.72 },
+    theme: {
+      biome: 'mountain',
+      sky: { top: 0x55657a, horizon: 0xa9b6c2, cloudLight: 0xc3ccd6, cloudShade: 0x6b7889, clouds: 0.86 },
+      sun: { dir: [-0.4, 0.7, 0.3], color: 0xdce6f2, intensity: 1.3 },
+      ambient: 0.95, exposure: 1.0, fog: [50, 360],
+      ground: 0x3f5f35, road: 0x45474d, shoulder: 0x5b5346, rain: true, gripMul: 0.72,
+    },
     conesAt: [0.45],
   },
   {
@@ -67,7 +98,13 @@ export const TRACKS: TrackDef[] = [
       [35, 78], [-12, 68], [-30, 92], [-75, 80], [-98, 40], [-72, 8],
       [-90, -30], [-55, -55], [-25, -45], [-15, -75],
     ],
-    theme: { sky: 0x0a1020, ground: 0x141f2a, road: 0x30353e, tree: 0x1b3a30, trunk: 0x3a2f26, fogFar: 200, sunColor: 0x8899cc, night: true, gripMul: 1 },
+    theme: {
+      biome: 'city',
+      sky: { top: 0x070b1e, horizon: 0x33244f, cloudLight: 0x4a3566, cloudShade: 0x120f24, clouds: 0.42 },
+      sun: { dir: [-0.5, 0.55, -0.6], color: 0xbccbff, intensity: 0.75 },
+      ambient: 1.7, exposure: 1.35, fog: [120, 560],
+      ground: 0x23262e, road: 0x4b4d58, shoulder: 0x3a3c46, night: true, gripMul: 1,
+    },
     conesAt: [0.35, 0.7],
   },
 ];

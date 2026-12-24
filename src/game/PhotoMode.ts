@@ -7,7 +7,8 @@ export class PhotoMode {
   private theta = 0.7;
   private height = 0.45; // 0..1
   private radius = 8;
-  private drag: { x: number; y: number } | null = null;
+  /** Jari / mouse yang sedang menyeret; dua jari = cubit untuk zoom. */
+  private readonly touches = new Map<number, { x: number; y: number }>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -18,18 +19,35 @@ export class PhotoMode {
     document.getElementById('photo-exit')!.addEventListener('click', () => { if (this.active) handlers.onExit(); });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.active) this.drag = { x: e.clientX, y: e.clientY };
+      if (this.active) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.active || !this.drag) return;
-      this.theta -= (e.clientX - this.drag.x) * 0.008;
-      this.height = THREE.MathUtils.clamp(this.height + (e.clientY - this.drag.y) * 0.004, 0.05, 0.95);
-      this.drag = { x: e.clientX, y: e.clientY };
+      const last = this.touches.get(e.pointerId);
+      if (!this.active || !last) return;
+      const before = this.pinchDistance();
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size > 1) {
+        this.zoom((before - this.pinchDistance()) * 0.03);
+        return;
+      }
+      this.theta -= (e.clientX - last.x) * 0.008;
+      this.height = THREE.MathUtils.clamp(this.height + (e.clientY - last.y) * 0.004, 0.05, 0.95);
     });
-    window.addEventListener('pointerup', () => { this.drag = null; });
+    for (const end of ['pointerup', 'pointercancel'] as const) {
+      window.addEventListener(end, (e) => { this.touches.delete(e.pointerId); });
+    }
     canvas.addEventListener('wheel', (e) => {
-      if (this.active) this.radius = THREE.MathUtils.clamp(this.radius + e.deltaY * 0.01, 3.5, 22);
+      if (this.active) this.zoom(e.deltaY * 0.01);
     });
+  }
+
+  private pinchDistance(): number {
+    const [a, b] = [...this.touches.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  }
+
+  private zoom(delta: number): void {
+    this.radius = THREE.MathUtils.clamp(this.radius + delta, 3.5, 22);
   }
 
   enter(): void {
@@ -42,7 +60,7 @@ export class PhotoMode {
 
   exit(): void {
     this.active = false;
-    this.drag = null;
+    this.touches.clear();
     document.body.classList.remove('photo');
   }
 

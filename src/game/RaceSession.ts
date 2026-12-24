@@ -2,14 +2,19 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Car, type Surface } from '../entities/Car';
 import { BOT_PRESETS, type CarPreset } from '../entities/carPresets';
-import { Bot, type BotSkill } from '../entities/Bot';
+import { Bot, BOT_SKILLS, type BotSkill } from '../entities/Bot';
 import { createTrack, type Cone } from '../world/trackBuilder';
 import type { TrackData } from '../world/TrackData';
 import type { TrackDef, TrackTheme } from '../world/tracks';
+import { buildEnvironmentScene, buildSky } from '../world/sky';
+import { nameplateTexture } from '../world/textures';
+import { worldTime } from '../world/worldClock';
+import type { NightLights } from '../world/trackside';
+import { disposeGeometries, type SceneLook } from './RenderPipeline';
 import type { InputState } from '../ui/input';
 import { LapTimer } from '../world/LapTimer';
 import { VehicleFx } from './systems/VehicleFx';
-import { FIXED_DT } from '../core/constants';
+import { BOT_NAMES, FIXED_DT } from '../core/constants';
 import { settings } from '../data/settings';
 
 export interface SessionSpec {
@@ -20,7 +25,7 @@ export interface SessionSpec {
   bots: BotSkill[];
 }
 
-const SUN_OFFSET = new THREE.Vector3(40, 55, 15);
+const SUN_DISTANCE = 90;
 
 /**
  * Dunia satu balapan: scene, fisika, sirkuit, mobil pemain, bot, efek.
@@ -36,9 +41,13 @@ export class RaceSession {
   readonly fx: VehicleFx;
 
   private readonly sun: THREE.DirectionalLight;
+  private readonly sunOffset: THREE.Vector3;
+  private readonly nightLights: NightLights | null;
   private readonly cones: Cone[];
   /** Pemain di indeks 0, lalu bot. */
   private readonly cars: Car[];
+  private readonly nameplates: THREE.Sprite[] = [];
+  private autopilot: Bot | null = null;
   private accumulator = 0;
   private playerSlipstream = false;
 
@@ -48,25 +57,46 @@ export class RaceSession {
     this.world.timestep = FIXED_DT;
     this.scene = createScene(theme);
     this.sun = createSun(theme);
-    this.scene.add(this.sun, this.sun.target);
+    this.sunOffset = new THREE.Vector3(...theme.sun.dir).normalize().multiplyScalar(SUN_DISTANCE);
+    this.scene.add(this.sun, this.sun.target, buildSky(theme));
 
-    const built = createTrack(this.world, this.scene, spec.def);
+    const detailed = settings.quality === 'high';
+    const built = createTrack(this.world, this.scene, spec.def, detailed);
     this.track = built.track;
     this.cones = built.cones;
+    this.nightLights = built.nightLights;
 
     const spawn = spec.gridSlot !== undefined ? this.track.gridSlot(spec.gridSlot) : undefined;
     this.car = new Car(this.world, this.scene, this.track, spec.preset, spawn);
-    if (theme.night) addHeadlight(this.car);
+    if (theme.night || theme.rain) addHeadlight(this.car);
 
     const freeSlots = [0, 1, 2, 3].filter((s) => s !== spec.gridSlot);
     spec.bots.forEach((skill, i) => {
       const preset = BOT_PRESETS[i % BOT_PRESETS.length];
-      this.bots.push(new Bot(this.world, this.scene, this.track, preset, skill, freeSlots[i]));
+      const car = new Car(this.world, this.scene, this.track, preset, this.track.gridSlot(freeSlots[i]));
+      this.bots.push(new Bot(car, this.track, skill));
+      this.nameplates.push(addNameplate(car, BOT_NAMES[i], preset.color));
     });
 
     this.cars = [this.car, ...this.bots.map((b) => b.car)];
+    if (theme.night || theme.rain) this.cars.forEach((c) => c.visual.setNight(true));
     this.lapTimer = new LapTimer(this.track);
-    this.fx = new VehicleFx(this.scene, !!theme.rain);
+    this.fx = new VehicleFx(this.scene, theme);
+  }
+
+  /** Resep pencahayaan sirkuit ini untuk RenderPipeline. */
+  get look(): SceneLook {
+    const { theme } = this.track.def;
+    return { exposure: theme.exposure, ambient: theme.ambient, buildEnvironment: () => buildEnvironmentScene(theme) };
+  }
+
+  /** AI mengambil alih mobil pemain (setelah finis, atau demo di menu). */
+  engageAutopilot(): void {
+    this.autopilot ??= new Bot(this.car, this.track, BOT_SKILLS[1]);
+  }
+
+  setNameplatesVisible(on: boolean): void {
+    for (const plate of this.nameplates) plate.visible = on;
   }
 
   get gripMul(): number { return this.track.def.theme.gripMul; }
@@ -96,7 +126,11 @@ export class RaceSession {
 
     this.accumulator += dt;
     while (this.accumulator >= FIXED_DT) {
-      this.car.update(FIXED_DT, readInput(), playerSurface);
+      if (this.autopilot) {
+        this.autopilot.update(FIXED_DT, playerSurface, true, this.autopilot.totalProgress(), this.cars);
+      } else {
+        this.car.update(FIXED_DT, readInput(), playerSurface);
+      }
       this.bots.forEach((bot, i) => {
         const surface: Surface = {
           onGrass: !this.track.isOnRoad(bot.car.group.position),
@@ -117,13 +151,20 @@ export class RaceSession {
     this.syncCones();
   }
 
-  /** Matahari & area bayangan mengikuti mobil pemain. */
-  followSun(): void {
-    this.sun.position.copy(this.car.group.position).add(SUN_OFFSET);
-    this.sun.target.position.copy(this.car.group.position);
+  /** Majukan jam dunia (awan, ombak, angin) dan geser matahari + lampu mengikuti titik fokus. */
+  updateWorld(dt: number, focus: THREE.Vector3 = this.car.group.position): void {
+    worldTime.value += dt;
+    this.sun.position.copy(focus).add(this.sunOffset);
+    this.sun.target.position.copy(focus);
+    this.nightLights?.update(focus);
+    this.bots.forEach((bot, i) => {
+      const d = bot.car.group.position.distanceTo(focus);
+      this.nameplates[i].material.opacity = THREE.MathUtils.smoothstep(d, 4, 9) * (1 - THREE.MathUtils.smoothstep(d, 45, 70));
+    });
   }
 
   dispose(): void {
+    disposeGeometries(this.scene);
     this.world.free();
   }
 
@@ -161,28 +202,39 @@ export class RaceSession {
 
 function createScene(theme: TrackTheme): THREE.Scene {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(theme.sky);
-  scene.fog = new THREE.Fog(theme.sky, theme.fogFar * 0.4, theme.fogFar);
-  scene.add(new THREE.HemisphereLight(theme.night ? 0x25324a : 0xcfe8ff, theme.ground, theme.night ? 0.5 : 0.9));
-  return scene;
+  scene.background = new THREE.Color(theme.sky.horizon); // tertutup kubah langit; cadangan saja
+  scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
+  return scene; // cahaya sekitar datang dari environment map langit (lihat RenderPipeline.attach)
 }
 
 function createSun(theme: TrackTheme): THREE.DirectionalLight {
-  const sun = new THREE.DirectionalLight(theme.sunColor, theme.night ? 0.3 : theme.rain ? 1.0 : 1.6);
+  const sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
   sun.castShadow = settings.quality === 'high';
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.5; // cegah shadow acne yang bikin permukaan kelihatan bergetar
+  sun.shadow.normalBias = 0.08;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, far: 220 });
+  Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 240 });
   return sun;
 }
 
-/** Lampu depan fungsional (sirkuit malam, hanya mobil pemain demi performa). */
+/** Pelat nama melayang di atas mobil lawan. */
+function addNameplate(car: Car, name: string, color: number): THREE.Sprite {
+  const accent = `#${color.toString(16).padStart(6, '0')}`;
+  const plate = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: nameplateTexture(name, accent), depthWrite: false, toneMapped: false, fog: false,
+  }));
+  plate.scale.set(1.9, 0.475, 1);
+  plate.position.y = 1.25;
+  car.group.add(plate);
+  return plate;
+}
+
+/** Lampu depan fungsional (malam & hujan, hanya mobil pemain demi performa). */
 function addHeadlight(car: Car): void {
-  const head = new THREE.SpotLight(0xfff3d0, 260, 60, 0.52, 0.5, 1.1);
-  head.position.set(0, 1.5, 1.0);
+  const head = new THREE.SpotLight(0xfff3d0, 130, 70, 0.62, 1, 1.05);
+  head.position.set(0, 0.55, 1.6);
   const target = new THREE.Object3D();
-  target.position.set(0, 0, 22);
+  target.position.set(0, -0.6, 26);
   car.group.add(head, target);
   head.target = target;
 }

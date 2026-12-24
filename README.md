@@ -2,7 +2,11 @@
 
 [![CI](https://github.com/ENDUGI1/gaspol-racing/actions/workflows/ci.yml/badge.svg)](https://github.com/ENDUGI1/gaspol-racing/actions)
 
-![Gameplay Gaspol Racing](public/gameplay.gif)
+![Balapan di Neon Malam](docs/neon-malam.jpg)
+
+| Garasi 3D | Kokpit | Siaran TV setelah finis |
+|---|---|---|
+| ![Garasi](docs/garasi.jpg) | ![Kokpit](docs/kokpit.jpg) | ![Hasil balapan](docs/pantai.jpg) |
 
 Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **desktop maupun HP** tanpa install apa pun. Bisa juga di-install sebagai aplikasi (PWA) dan dimainkan offline.
 
@@ -10,7 +14,11 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 
 - 🏎️ Fisika mobil sungguhan (raycast vehicle: suspensi, penggerak roda belakang, rem tangan drift) dengan interpolasi render yang mulus di layar 60–120 Hz
 - 🚙 **Model 3D asli** — 5 mobil pemain + bot polisi/warga (roda berputar & belok), tribun, pit, billboard, lampu jalan dari Kenney Racing Kit
-- 🗺️ **4 sirkuit bertema**: GP Nusantara, Pantai Sunset (ramp lompatan), Pegunungan Hujan (aspal licin), **Neon Malam** (headlight + lampu jalan + bintang)
+- 🗺️ **4 dunia berbeda**: taman GP Nusantara, pulau Pantai Sunset (laut, palem, ramp lompatan), Pegunungan Hujan (aspal basah, kabut, pinus), dan kota **Neon Malam** (gedung menyala, papan LED)
+- 🌅 **Rendering HDR**: langit & awan shader, pantulan lingkungan per sirkuit, cat mobil clearcoat, bloom, tone mapping ACES, blur kecepatan. Semua tekstur dibuat prosedural, tanpa unduhan gambar
+- 🎬 **Kamera siaran TV**: demo balapan di latar menu dan tayangan setelah finis (kamera pinggir trek, dolly, helikopter, moncong)
+- 🎨 **Garasi 3D**: panggung berputar dengan lantai memantul dan 11 warna cat per mobil
+- 📊 **Papan klasemen langsung** dengan selisih waktu, plus pelat nama di atas mobil lawan
 - 🏆 **Balapan vs 3 AI** dengan **kualifikasi**, pilihan lap (1/3/5), kesulitan (Mudah/Sedang/Sulit), **slipstream/drafting**, dan delta antar-lap ala F1
 - 💨 **Mode Drift** berskor (grade D–S) dan **Checkpoint Rush** (kejar gerbang waktu)
 - 🎖 **Karir Rookie → Pro → Legend** — 9 tantangan berjenjang; kelima mobil (termasuk Hyper F1 & Rajawali 4x4 offroad) terbuka sejak awal
@@ -25,7 +33,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
 - 🔊 Mesin 5-speed dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
 - 📱 Kontrol fleksibel: keyboard, tombol sentuh (posisi bisa digeser), joystick, **tilt**, dan **gamepad**
-- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline
+- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline (model 3D ikut tersimpan)
 
 ## Kontrol
 
@@ -79,16 +87,21 @@ src/
 ├── data/                   data pemain yang tersimpan: setelan, progres, achievement, karir, daily
 ├── entities/
 │   ├── Car.ts              fisika kendaraan (gas, setir, drift, nitro, mini-turbo)
-│   ├── CarVisual.ts        tampilan mobil (model 3D, roda, kokpit, lampu rem, penyok)
+│   ├── CarVisual.ts        tampilan mobil (model 3D, roda, lampu rem, penyok)
+│   ├── carPaint.ts         material PBR & warna cat
+│   ├── Cockpit.ts          interior kamera kokpit
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
-├── world/                  data sirkuit, generator sirkuit, model 3D, partikel, gerbang rush
+├── world/                  sirkuit (TrackData, trackBuilder, trackside, obstacles), alam (sky, terrain,
+│                           vegetation, city), tekstur prosedural, model 3D, partikel, gerbang rush
 ├── game/
 │   ├── Game.ts             state machine + game loop (orkestrator)
 │   ├── RaceSession.ts      dunia satu balapan: fisika, sirkuit, mobil, bot, efek
-│   ├── RenderPipeline.ts   renderer, kualitas grafis, bloom
-│   ├── CameraRig.ts        kamera chase/kap/kokpit/orbit
+│   ├── RenderPipeline.ts   renderer HDR, bloom, lensa, resolusi dinamis
+│   ├── CameraRig.ts        kamera pemain: chase/dekat/kap/kokpit
+│   ├── TvDirector.ts       sutradara siaran TV (menu & setelah finis)
+│   ├── Showroom.ts         ruang pamer garasi
 │   ├── PhotoMode.ts, LapTimer.ts, types.ts
 │   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Qualifying, Drift, Rush
 │   └── systems/            Countdown (lampu F1), AudioDirector, VehicleFx, ProgressTracker,
@@ -99,4 +112,4 @@ src/
 
 ## Kredit
 
-Dibuat oleh **DREZANTARA** (anfauzan_). Model 3D: Kenney Racing Kit & car pack (CC0).
+Dibuat oleh **DREZANTARA** (anfauzan_). Properti sirkuit & mobil formula: [Kenney Racing Kit](https://kenney.nl) (CC0). Mobil lainnya: car pack low-poly pihak ketiga.

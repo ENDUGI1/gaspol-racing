@@ -16,17 +16,17 @@ export interface CarPreset {
 }
 
 export const CARS: CarPreset[] = [
-  { id: 'merah', name: 'Garuda GT', color: 0xd42a2a, engineMul: 1.0, gripMul: 1.0, modelUrl: '/models/cars/SportsCar.obj', pitch: 1.0 },
-  { id: 'biru', name: 'Bandit Drift', color: 0x2a6bd4, engineMul: 1.12, gripMul: 0.85, modelUrl: '/models/cars/SportsCar2.obj', pitch: 1.05 },
-  { id: 'kuning', name: 'Lebah Grip', color: 0xf2c14e, engineMul: 0.92, gripMul: 1.15, modelUrl: '/models/cars/Taxi.obj', pitch: 0.95 },
-  { id: 'hyper', name: 'Hyper F1', color: 0xd42a2a, engineMul: 1.3, gripMul: 0.88, modelUrl: '/models/kit/raceCarRed.glb', pitch: 1.22 },
-  { id: 'offroad', name: 'Rajawali 4x4', color: 0x6b7f8a, engineMul: 0.95, gripMul: 1.05, modelUrl: '/models/cars/SUV.obj', pitch: 0.85, grassImmune: true },
+  { id: 'merah', name: 'Garuda GT', color: 0xd01f1f, engineMul: 1.0, gripMul: 1.0, modelUrl: '/models/cars/SportsCar.obj', pitch: 1.0 },
+  { id: 'biru', name: 'Bandit Drift', color: 0x1f57d6, engineMul: 1.12, gripMul: 0.85, modelUrl: '/models/cars/SportsCar2.obj', pitch: 1.05 },
+  { id: 'kuning', name: 'Lebah Grip', color: 0xf5b800, engineMul: 0.92, gripMul: 1.15, modelUrl: '/models/cars/Taxi.obj', pitch: 0.95 },
+  { id: 'hyper', name: 'Hyper F1', color: 0xff6a13, engineMul: 1.3, gripMul: 0.88, modelUrl: '/models/kit/raceCarRed.glb', pitch: 1.22 },
+  { id: 'offroad', name: 'Rajawali 4x4', color: 0x1f9d55, engineMul: 0.95, gripMul: 1.05, modelUrl: '/models/cars/SUV.obj', pitch: 0.85, grassImmune: true },
 ];
 
 export const BOT_PRESETS: CarPreset[] = [
-  { id: 'bot-cop', name: 'Polisi', color: 0x2a3f5f, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/Cop.obj' },
-  { id: 'bot-n1', name: 'Warga 1', color: 0x9a5fd4, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar1.obj' },
-  { id: 'bot-n2', name: 'Warga 2', color: 0x3fa66b, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar2.obj' },
+  { id: 'bot-cop', name: 'Polisi', color: 0xf2f2ee, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/Cop.obj' },
+  { id: 'bot-n1', name: 'Warga 1', color: 0x6b2fb8, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar1.obj' },
+  { id: 'bot-n2', name: 'Warga 2', color: 0x0fa3b1, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar2.obj' },
 ];
 
 export function findCar(id: string): CarPreset {

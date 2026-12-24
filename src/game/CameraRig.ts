@@ -13,21 +13,41 @@ const SHAKE_ROLL = 0.06;    // radian saat trauma penuh
 const FOV_PUNCH_MAX = 10;
 const FOV_PUNCH_TAU = 0.2;  // detik
 
+const INTRO_S = 2.6;
+const YAW_FOLLOW = 5.5; // seberapa cepat kamera berputar mengikuti arah gerak
+const CHASE = {
+  chase: { dist: 6.3, speedDist: 0.9, height: 2.35, aim: 0.75 },
+  near: { dist: 4.7, speedDist: 0.7, height: 1.55, aim: 0.7 },
+} as const;
+
+/** Campuran arah moncong & arah gerak; saat pelan atau mundur pakai moncong saja. */
+function travelHeading(car: Car): number {
+  const fwd = car.forwardDir();
+  const v = car.body.linvel();
+  const speed = Math.hypot(v.x, v.z);
+  const w = car.forwardSpeed() > 0 ? THREE.MathUtils.smoothstep(speed, 4, 12) * 0.65 : 0;
+  const x = fwd.x * (1 - w) + (v.x / Math.max(speed, 1)) * w;
+  const z = fwd.z * (1 - w) + (v.z / Math.max(speed, 1)) * w;
+  return Math.atan2(x, z);
+}
+
 /** Noise nilai deterministik di [-1, 1] (seed per sumbu supaya sumbu independen). */
 function pseudoNoise(t: number, seed: number): number {
   const x = Math.sin(t * 12.9898 + seed * 78.233) * 43758.5453;
   return (x - Math.floor(x)) * 2 - 1;
 }
 
-/** Kamera yang mengikuti mobil: chase/dekat/kap/kokpit, orbit saat finish, guncangan & FOV dinamis. */
+/** Kamera pemain: chase/dekat/kap/kokpit, sapuan pembuka, guncangan & FOV dinamis. */
 export class CameraRig {
   private modeIdx = 0;
   private trauma = 0;
   private shakeTime = 0;
   private fovPunch = 0;
   private speedFov = BASE_FOV;
-  private orbitAngle = 0;
-  private readonly lookTarget = new THREE.Vector3();
+  private yaw = 0;
+  private groundY = 0;
+  private smoothSpeed = 0;
+  private introLeft = 0;
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
@@ -51,67 +71,61 @@ export class CameraRig {
 
   /** Langsung tempatkan kamera di belakang mobil (awal sesi). */
   snapBehind(car: Car): void {
+    this.introLeft = settings.reduceFx ? 0 : INTRO_S;
     const fwd = car.forwardDir();
-    this.camera.position.copy(car.group.position).addScaledVector(fwd, -9).add(new THREE.Vector3(0, 4.5, 0));
-    this.lookTarget.copy(car.group.position);
+    this.yaw = Math.atan2(fwd.x, fwd.z);
+    this.groundY = car.group.position.y;
+    this.smoothSpeed = 0;
+    this.chase(0, car, 0, false);
   }
 
-  update(dt: number, car: Car, speedKmh: number, opts: { lookBack: boolean; finished: boolean }): void {
-    if (opts.finished) this.orbit(dt, car);
-    else if (this.mode === 'hood' || this.mode === 'cockpit') this.mounted(car, opts.lookBack);
+  update(dt: number, car: Car, speedKmh: number, opts: { lookBack: boolean }): void {
+    if (this.mode === 'hood' || this.mode === 'cockpit') this.mounted(car, opts.lookBack);
     else this.chase(dt, car, speedKmh, opts.lookBack);
 
     this.applyShake(dt);
+    this.introLeft = Math.max(0, this.introLeft - dt);
     this.applyFov(dt, speedKmh, car.nitroActive || car.boostTime > 0);
-  }
-
-  /** Replay sinematik: drone mengorbit mobil setelah finish. */
-  private orbit(dt: number, car: Car): void {
-    const c = car.group.position;
-    this.orbitAngle += dt * 0.45;
-    const desired = new THREE.Vector3(
-      c.x + Math.cos(this.orbitAngle) * 11,
-      c.y + 5.5,
-      c.z + Math.sin(this.orbitAngle) * 11
-    );
-    this.camera.position.lerp(desired, Math.min(1, dt * 2.5));
-    this.camera.lookAt(c);
   }
 
   private mounted(car: Car, lookBack: boolean): void {
     const q = car.group.quaternion;
     // Kokpit: kursi kanan (setir kanan ala Indonesia)
-    const seat = this.mode === 'hood' ? new THREE.Vector3(0, 0.85, 1.25) : new THREE.Vector3(-0.35, 1.0, -0.45);
+    const seat = this.mode === 'hood' ? new THREE.Vector3(0, 0.85, 1.25) : new THREE.Vector3(-0.35, 1.07, -0.45);
     this.camera.position.copy(seat.applyQuaternion(q).add(car.group.position));
     const ahead = new THREE.Vector3(0, 0.8, lookBack ? -30 : 30).applyQuaternion(q).add(car.group.position);
     this.camera.lookAt(ahead);
   }
 
-  /** Kamera hidup: menjauh saat ngebut, melirik ke dalam tikungan, menatap ke depan mobil. */
+  /**
+   * Kamera pengejar: rendah & dekat, jaraknya mengulur saat berakselerasi.
+   * Arahnya mengikuti arah GERAK mobil (bukan moncong), jadi saat drift bodi mobil terlihat menyamping.
+   */
   private chase(dt: number, car: Car, speedKmh: number, lookBack: boolean): void {
     const carPos = car.group.position;
+    const shape = CHASE[this.mode === 'near' ? 'near' : 'chase'];
     const speedFrac = Math.min(1, speedKmh / 130);
-    const near = this.mode === 'near';
-    const dist = (near ? 6.2 : 9) + speedFrac * 1.7;
-    const height = (near ? 3.1 : 4.5) + speedFrac * 0.4;
 
-    const fwd = car.forwardDir().setY(0);
-    if (fwd.lengthSq() > 0.001) fwd.normalize();
-    const left = new THREE.Vector3(fwd.z, 0, -fwd.x);
-    const dir = lookBack ? 1 : -1;
+    const heading = travelHeading(car);
+    const turn = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
+    this.yaw += turn * (1 - Math.exp(-YAW_FOLLOW * dt));
 
-    const desired = carPos.clone()
-      .addScaledVector(fwd, dir * dist)
-      .addScaledVector(left, -car.steerAngle * 2.4)
-      .add(new THREE.Vector3(0, height, 0));
-    const k = 1 - Math.exp(-4.5 * dt);
-    this.camera.position.lerp(desired, k);
+    const pull = THREE.MathUtils.clamp((speedKmh - this.smoothSpeed) * 0.05, -1.1, 1.6);
+    this.smoothSpeed += (speedKmh - this.smoothSpeed) * (1 - Math.exp(-2.2 * dt));
+    const dist = shape.dist + speedFrac * shape.speedDist + pull;
+    const height = shape.height + speedFrac * 0.25;
+    this.groundY += (carPos.y - this.groundY) * (1 - Math.exp(-8 * dt)); // redam guncangan suspensi
 
-    const lookAhead = carPos.clone()
-      .addScaledVector(fwd, -dir * (1.5 + speedFrac * 4))
-      .add(new THREE.Vector3(0, 1.5, 0));
-    this.lookTarget.lerp(lookAhead, Math.min(1, k * 1.5));
-    this.camera.lookAt(this.lookTarget);
+    // Sapuan pembuka saat lampu start: dari depan grid, memutar rendah ke belakang mobil
+    const intro = THREE.MathUtils.smootherstep(this.introLeft / INTRO_S, 0, 1);
+    const angle = this.yaw + intro * Math.PI * 0.86 + (lookBack ? Math.PI : 0);
+    const dirX = Math.sin(angle);
+    const dirZ = Math.cos(angle);
+    const reach = dist * (1 - intro * 0.12);
+    this.camera.position.set(carPos.x - dirX * reach, this.groundY + height * (1 - intro * 0.6), carPos.z - dirZ * reach);
+    const ahead = 4 * (1 - intro);
+    this.camera.lookAt(carPos.x + dirX * ahead, this.groundY + shape.aim * (1 - intro * 0.7), carPos.z + dirZ * ahead);
+    this.camera.rotateZ(THREE.MathUtils.clamp(turn, -0.5, 0.5) * 0.07 * (settings.reduceFx ? 0 : 1));
   }
 
   /** Dipanggil SETELAH posisi dasar kamera ditulis; offset tidak menumpuk antar frame. */

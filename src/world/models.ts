@@ -15,15 +15,12 @@ export function loadModel(url: string): Promise<THREE.Group> {
     } else {
       // OBJ + MTL (nama sama, ekstensi beda)
       const mtlUrl = url.replace(/\.obj$/, '.mtl');
-      const dir = url.slice(0, url.lastIndexOf('/') + 1);
       p = new MTLLoader().loadAsync(mtlUrl).then((mtl) => {
         mtl.preload();
         const loader = new OBJLoader();
         loader.setMaterials(mtl);
-        loader.setPath(''); // path sudah absolut di url
         return loader.loadAsync(url);
       }).catch(() => new OBJLoader().loadAsync(url)); // MTL gagal -> tanpa material
-      void dir;
     }
     p = p.then((g) => {
       g.traverse((o) => {
@@ -31,8 +28,7 @@ export function loadModel(url: string): Promise<THREE.Group> {
           o.castShadow = true;
           const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[];
           for (const mat of Array.isArray(m) ? m : [m]) {
-            // OBJ/GLTF Kenney kadang flat-shaded aneh; rapikan
-            (mat as THREE.MeshPhongMaterial).shininess = 18;
+            if (mat instanceof THREE.MeshStandardMaterial) mat.roughness = 0.75;
           }
         }
       });
@@ -45,12 +41,15 @@ export function loadModel(url: string): Promise<THREE.Group> {
 
 // ---------- Model mobil ternormalisasi ----------
 export interface CarModel {
-  /** Grup siap-clone: panjang 3.9 di sumbu Z, moncong +Z, bawah di y≈-0.5 */
+  /** Grup siap-clone: panjang 3.9 di sumbu Z, moncong +Z, ban menyentuh y = CAR_FLOOR_Y */
   template: THREE.Group;
   /** Nama node roda (dicari ulang setelah clone) */
   wheelNames: { name: string; isFront: boolean }[];
   hasWheels: boolean;
 }
+
+/** Tinggi aspal relatif ke pusat badan fisika saat suspensi diam (badan mengambang di y≈0.78). */
+export const CAR_FLOOR_Y = -0.755;
 
 const carModels = new Map<string, CarModel>();
 export function getCarModel(url: string): CarModel | undefined {
@@ -91,7 +90,7 @@ export async function loadCarModel(url: string): Promise<CarModel> {
     src.rotation.y += Math.PI; // roda depan di belakang -> putar balik
   }
 
-  // 3. Skala ke panjang 3.9 m, tengah di origin, bawah di y=-0.5
+  // 3. Skala ke panjang 3.9 m, tengah di origin, ban di aspal
   root.updateMatrixWorld(true);
   box = new THREE.Box3().setFromObject(root);
   size = box.getSize(new THREE.Vector3());
@@ -102,7 +101,7 @@ export async function loadCarModel(url: string): Promise<CarModel> {
   const center = box.getCenter(new THREE.Vector3());
   src.position.x -= center.x;
   src.position.z -= center.z;
-  src.position.y -= box.min.y + 0.5; // bawah model di -0.5 (sejajar kolong fisika)
+  src.position.y -= box.min.y - CAR_FLOOR_Y;
 
   // 4. Re-parent tiap roda ke pivot di pusatnya sendiri biar bisa berputar
   root.updateMatrixWorld(true);
@@ -201,7 +200,7 @@ export const CAR = (name: string) => `/models/cars/${name}.obj`;
 export async function preloadAssets(onProgress?: (done: number, total: number) => void): Promise<void> {
   const carUrls = [CAR('SportsCar'), CAR('SportsCar2'), CAR('Taxi'), CAR('SUV'), CAR('Cop'), CAR('NormalCar1'), CAR('NormalCar2'), KIT('raceCarRed')];
   const kitUrls = ['grandStand', 'grandStandCovered', 'pitsGarage', 'pitsGarageClosed', 'pitsOffice',
-    'billboard', 'flagCheckers', 'bannerTowerRed', 'lightPostModern', 'pylon', 'treeLarge', 'treeSmall', 'tentClosed']
+    'billboard', 'flagCheckers', 'bannerTowerRed', 'lightPostModern', 'pylon', 'tentClosed']
     .map(KIT);
   let done = 0;
   const total = carUrls.length + kitUrls.length;
@@ -218,12 +217,6 @@ export function fitScale(model: THREE.Group, targetLen: number, axis: 'x' | 'y' 
   return targetLen / Math.max(size[axis], 0.001);
 }
 
-/** Tinggi model setelah skala (untuk menaruh bohlam di puncak tiang, dll.) */
-export function modelHeight(model: THREE.Group, scale: number): number {
-  const box = new THREE.Box3().setFromObject(model);
-  return (box.max.y - box.min.y) * scale;
-}
-
 /** Ambil model kit yang sudah di-preload (sinkron); null = gagal termuat -> fallback prosedural */
 const resolvedKit = new Map<string, THREE.Group>();
 export function kitModel(name: string): THREE.Group | null {
@@ -231,7 +224,7 @@ export function kitModel(name: string): THREE.Group | null {
 }
 export async function resolveKitModels(): Promise<void> {
   const names = ['grandStand', 'grandStandCovered', 'pitsGarage', 'pitsGarageClosed', 'pitsOffice',
-    'billboard', 'flagCheckers', 'bannerTowerRed', 'lightPostModern', 'pylon', 'treeLarge', 'treeSmall', 'tentClosed'];
+    'billboard', 'flagCheckers', 'bannerTowerRed', 'lightPostModern', 'pylon', 'tentClosed'];
   await Promise.all(names.map(async (n) => {
     try { resolvedKit.set(n, await loadModel(KIT(n))); } catch { /* aset hilang -> fallback prosedural */ }
   }));

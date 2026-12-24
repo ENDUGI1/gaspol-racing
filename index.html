@@ -48,17 +48,44 @@
     /* ---------- HUD ---------- */
     #hud { display: none; pointer-events: none; }
     body.racing #hud { display: block; }
+    /* Bayangan tipis di sudut supaya angka terbaca di langit terang maupun kota malam */
+    #hud::before {
+      content: ''; position: fixed; inset: 0;
+      background: radial-gradient(ellipse 380px 300px at 0 0, rgba(6,10,16,.62), transparent), radial-gradient(ellipse 420px 210px at 100% 100%, rgba(6,10,16,.55), transparent);
+    }
     #hud > * { position: fixed; color: var(--text); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
     #laps {
-      top: 10px; left: calc(12px + env(safe-area-inset-left)); font-family: var(--display);
-      font-size: 19px; letter-spacing: .5px;
+      top: 12px; left: calc(14px + env(safe-area-inset-left)); font-family: var(--display);
+      font-size: 24px; letter-spacing: .5px; transform-origin: left center;
     }
-    #times { top: 38px; left: calc(12px + env(safe-area-inset-left)); font-size: 12.5px; opacity: .92; line-height: 1.55; font-variant-numeric: tabular-nums; }
+    #times {
+      top: 46px; left: calc(14px + env(safe-area-inset-left));
+      display: grid; grid-template-columns: auto auto; gap: 1px 14px;
+      font-size: 13px; font-variant-numeric: tabular-nums;
+    }
+    #times span { opacity: .75; }
     #position {
-      top: 8px; left: 50%; transform: translateX(-50%) skewX(-6deg);
-      font-family: var(--display); font-size: 30px;
+      top: 10px; left: 50%; transform: translateX(-50%) skewX(-6deg);
+      font-family: var(--display); font-size: 34px; white-space: nowrap;
       color: var(--amber);
     }
+    /* Papan klasemen: baris absolut, digeser JS lewat transform */
+    #tower { top: 118px; left: calc(14px + env(safe-area-inset-left)); width: 178px; display: none; }
+    #tower > div {
+      position: absolute; inset: 0 0 auto 0; height: 25px;
+      display: flex; align-items: center; gap: 8px; padding-right: 9px;
+      background: rgba(11,21,32,.66); font-size: 13.5px; text-shadow: none;
+      transition: transform .38s cubic-bezier(.2,.8,.2,1);
+    }
+    #tower i {
+      width: 24px; align-self: stretch; display: grid; place-items: center;
+      background: rgba(255,255,255,.12); font: 400 14px var(--display);
+    }
+    #tower u { width: 4px; height: 15px; }
+    #tower b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #tower span { font-variant-numeric: tabular-nums; opacity: .85; font-size: 12.5px; }
+    #tower .you { background: var(--amber); color: var(--ink); z-index: 1; }
+    #tower .you i { background: rgba(11,21,32,.18); }
     #wrongway {
       top: 20%; left: 50%; transform: translateX(-50%);
       font-family: var(--display); font-size: 27px; color: var(--red);
@@ -152,24 +179,37 @@
       display: none; color: var(--muted); font-size: 13px; background: rgba(11,21,32,.8); padding: 8px 16px; }
     body.photo #photo-hint { display: block; }
     body.btnedit .tbtn, body.btnedit #joystick { outline: 2px dashed var(--amber); cursor: grab; }
-    #speedo { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); width: 150px; height: 150px; }
-    #minimap { position: fixed; top: 64px; right: calc(10px + env(safe-area-inset-right)); width: 130px; height: 130px; opacity: .9; }
-    #nitro {
-      bottom: 158px; left: 50%; transform: translateX(-50%) skewX(-18deg);
-      width: 150px; height: 11px;
-      background: rgba(255,255,255,.14); overflow: hidden;
-      border: 1px solid var(--line);
+    #speedo {
+      position: fixed; width: 264px; height: 104px;
+      right: calc(16px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
     }
-    #nitro-fill {
-      height: 100%; width: 0%;
-      background: linear-gradient(90deg, var(--cyan), #9b5cff);
-      transition: width .15s linear;
+    body.touch #speedo { right: auto; left: 50%; transform: translateX(-50%) scale(.8); transform-origin: center bottom; bottom: 4px; }
+    #minimap { position: fixed; top: 66px; right: calc(12px + env(safe-area-inset-right)); width: 140px; height: 140px; }
+    @media (max-height: 460px) {
+      #minimap { width: 104px; height: 104px; top: 60px; }
+      #tower { top: 104px; transform: scale(.82); transform-origin: left top; }
+      #laps { font-size: 20px; top: 8px; } #times { top: 36px; font-size: 12px; }
     }
-    #nitro-fill.burning { background: linear-gradient(90deg, var(--amber), var(--red)); }
+    /* Siaran setelah finis: layar bersih, hanya gambar & hasil */
+    body.broadcast #hud > :not(#center-text), body.broadcast #touch, body.broadcast .topbtn { display: none !important; }
+
+    body.photo #hud, body.photo #touch, body.photo .topbtn { display: none !important; }
+
+    /* Tirai pergantian layar */
+    #wipe {
+      position: fixed; inset: 0; z-index: 25; pointer-events: none;
+      background: var(--ink); clip-path: polygon(-30% 0, -30% 0, -45% 100%, -45% 100%);
+    }
+    #wipe::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+      background: var(--checker); background-size: 40px 40px; opacity: .9;
+    }
+    #wipe.cover { clip-path: polygon(-30% 0, 145% 0, 130% 100%, -45% 100%); transition: clip-path .24s ease-in; }
+    #wipe.reveal { clip-path: polygon(145% 0, 145% 0, 130% 100%, 130% 100%); transition: clip-path .42s ease-out .08s; }
 
     #toast {
       position: fixed; z-index: 30; color: var(--text);
-      bottom: 210px; left: 50%; transform: translateX(-50%);
+      top: 78px; left: 50%; transform: translateX(-50%);
       background: rgba(11,21,32,.92); padding: 10px 24px;
       border-left: 3px solid var(--amber);
       font-size: 15px; font-weight: 600; opacity: 0; transition: opacity .3s;
@@ -300,34 +340,74 @@
     /* ---------- Menu ---------- */
     #menu {
       position: fixed; inset: 0; z-index: 10; display: none;
-      align-items: center; justify-content: center;
-      background:
-        linear-gradient(160deg, rgba(11,21,32,.95), rgba(17,31,46,.95)),
-        repeating-linear-gradient(105deg, transparent 0 42px, rgba(255,255,255,.04) 42px 44px);
-      overflow-y: auto; padding: 16px;
+      align-items: stretch; justify-content: flex-start;
+      /* Gelap di balik panel, lalu lepas ke pemandangan 3D */
+      background: linear-gradient(90deg, rgba(8,14,22,.93) 0, rgba(8,14,22,.86) min(420px, 60vw), rgba(8,14,22,0) min(820px, 100vw));
+      pointer-events: none;
     }
     #menu .panel {
-      width: min(440px, 94vw); max-height: 92vh; overflow-y: auto;
-      display: flex; flex-direction: column; gap: 10px; text-align: center;
-      padding: 18px 14px 14px;
-      background: rgba(17,31,46,.55);
-      border: 1px solid var(--line);
-      border-top: none;
-      position: relative;
-      animation: panelIn .32s cubic-bezier(.2,.9,.3,1.2);
+      pointer-events: auto;
+      width: min(430px, 100vw); overflow-y: auto; overscroll-behavior: contain;
+      display: flex; flex-direction: column; gap: 10px; text-align: left;
+      padding: calc(26px + env(safe-area-inset-top)) 22px calc(20px + env(safe-area-inset-bottom)) calc(30px + env(safe-area-inset-left));
+      position: relative; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent;
+      touch-action: pan-y;
+      animation: panelIn .3s cubic-bezier(.2,.8,.2,1);
     }
-    /* strip papan catur di atas panel */
-    #menu .panel::before {
-      content: ''; position: sticky; top: 0; z-index: 2;
-      display: block; height: 12px; margin: -18px -14px 6px;
-      background: var(--checker);
-      background-size: 12px 12px;
+    #menu .panel.still { animation: none; }
+    #menu .panel > :first-child { margin-top: auto; }
+    #menu .panel > :last-child { margin-bottom: auto; }
+    @media (orientation: portrait) {
+      #menu { background: linear-gradient(0deg, rgba(8,14,22,.95) 0, rgba(8,14,22,.86) 58%, rgba(8,14,22,.1) 100%); align-items: flex-end; }
+      #menu .panel { width: 100%; max-height: 82vh; padding: 20px; }
     }
-    @keyframes panelIn { from { opacity: 0; transform: translateY(26px); } }
-    #menu h2 {
-      font-family: var(--display); letter-spacing: 1.5px; font-weight: 400;
-      transform: skewX(-6deg); color: var(--amber);
+    @keyframes panelIn { from { opacity: 0; transform: translateX(-22px); } }
+    #menu .logo { font-size: 46px; line-height: 1; letter-spacing: 1px; transform-origin: left; }
+    #menu h2 { font-family: var(--display); font-size: 30px; letter-spacing: .5px; font-weight: 400; color: var(--amber); }
+    .modes { display: flex; flex-direction: column; margin: 4px 0; }
+    .mode {
+      display: grid; gap: 1px; padding: 9px 14px; text-align: left; cursor: pointer;
+      background: none; border: none; border-left: 4px solid transparent; color: var(--text);
+      transition: background .14s, padding-left .14s, border-color .14s;
     }
+    .mode b { font: 400 25px/1.1 var(--display); letter-spacing: .3px; }
+    .mode span { font-size: 13.5px; color: var(--muted); }
+    .mode:first-child b { color: var(--amber); }
+    .mode:hover, .mode:focus-visible { background: linear-gradient(90deg, var(--red), rgba(255,68,56,.12)); border-left-color: var(--amber); padding-left: 22px; outline: none; }
+    .mode:hover span, .mode:focus-visible span { color: var(--text); }
+    .subnav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .subnav .mbtn { padding: 10px 14px; font-size: 14px; }
+    /* HP landscape: semua mode terlihat tanpa menggulir */
+    @media (max-height: 460px) {
+      #menu .panel { padding-top: 14px; padding-bottom: 14px; gap: 8px; }
+      #menu .logo { font-size: 34px; }
+      #menu h2 { font-size: 24px; }
+      .modes { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
+      .mode { padding: 7px 10px; }
+      .mode b { font-size: 19px; }
+      .mode span { display: none; }
+      .subnav { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .subnav .mbtn { font-size: 12px; padding: 9px 4px; }
+      .paints button { width: 32px; height: 32px; }
+    }
+    .card.track { position: relative; padding-right: 104px; min-height: 92px; justify-content: center; }
+    .card .outline { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 84px; height: 70px; }
+    .outline path { fill: none; stroke: currentColor; stroke-width: 9; stroke-linejoin: round; }
+    .outline circle { fill: var(--red); }
+    .card.biome-park { background: linear-gradient(100deg, rgba(47,111,62,.5), rgba(42,111,208,.28)); }
+    .card.biome-beach { background: linear-gradient(100deg, rgba(196,92,52,.55), rgba(53,80,143,.35)); }
+    .card.biome-mountain { background: linear-gradient(100deg, rgba(62,82,92,.7), rgba(63,95,53,.35)); }
+    .card.biome-city { background: linear-gradient(100deg, rgba(74,36,116,.65), rgba(24,120,160,.3)); }
+    .carousel { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; text-align: center; }
+    .carousel .mbtn { font-size: 24px; padding: 8px 0; }
+    .carousel b { font: 400 25px var(--display); display: grid; }
+    .carousel small { font: 600 12px var(--body); color: var(--muted); }
+    .spec { display: grid; grid-template-columns: 108px 1fr; align-items: center; font-size: 14px; }
+    .spec i { height: 9px; background: rgba(255,255,255,.14); transform: skewX(-18deg); }
+    .spec u { display: block; height: 100%; background: linear-gradient(90deg, var(--red), var(--amber)); transition: width .3s; }
+    .paints { display: flex; flex-wrap: wrap; gap: 8px; }
+    .paints button { width: 40px; height: 40px; border: 2px solid rgba(255,255,255,.22); cursor: pointer; transform: skewX(-8deg); }
+    .paints button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--amber); }
     #menu h3 { margin-top: 6px; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
     .mbtn {
       padding: 13px 20px; border: none; cursor: pointer;
@@ -412,9 +492,9 @@
     <div id="delta"></div>
     <div id="startlights"><i></i><i></i><i></i><i></i><i></i></div>
     <div id="boost"></div>
-    <canvas id="speedo" width="150" height="150"></canvas>
-    <canvas id="minimap" width="130" height="130"></canvas>
-    <div id="nitro"><div id="nitro-fill"></div></div>
+    <div id="tower"></div>
+    <canvas id="speedo"></canvas>
+    <canvas id="minimap"></canvas>
   </div>
 
   <button class="topbtn" id="btn-pause" title="Pause (Esc)">&#9208;</button>
@@ -441,6 +521,7 @@
   <!-- Toast di luar #hud biar tetap tampil di layar menu -->
   <div id="toast"></div>
 
+  <div id="wipe"></div>
   <div id="overlay">
     <h1>GASPOL RACING</h1>
     <div class="go loading" id="overlay-go">MEMUAT...</div>

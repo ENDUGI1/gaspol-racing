@@ -2,38 +2,89 @@ import * as THREE from 'three';
 import type { Car } from '../../entities/Car';
 import { ParticlePool, Rain } from '../../world/particles';
 import { SkidMarks } from '../../world/skidmarks';
+import type { TrackTheme } from '../../world/tracks';
 
-/** Efek visual dari ban & cuaca: asap drift, debu rumput, bekas ban, hujan. */
+const UP_SLOW = new THREE.Vector3(0, 0.9, 0);
+const DUST_COLOR = { park: 0x9a8a5c, beach: 0xe2c48e, mountain: 0x6f6249, city: 0x6b6d75 } as const;
+
+export interface FxState { drifting: boolean; onGrass: boolean; speedKmh: number }
+
+/** Efek visual ban, knalpot, benturan & cuaca. */
 export class VehicleFx {
-  private smoke: ParticlePool;
-  private dust: ParticlePool;
-  private skids: SkidMarks;
-  private rain: Rain | null;
+  private readonly smoke: ParticlePool;
+  private readonly dust: ParticlePool;
+  private readonly flame: ParticlePool;
+  private readonly sparks: ParticlePool;
+  private readonly spray: ParticlePool | null;
+  private readonly skids: SkidMarks;
+  private readonly rain: Rain | null;
 
-  constructor(scene: THREE.Scene, rainy: boolean) {
-    this.smoke = new ParticlePool(scene, 0xdddddd, 0.9);
-    this.dust = new ParticlePool(scene, 0xa5885c, 0.8);
+  constructor(scene: THREE.Scene, theme: TrackTheme) {
+    const dim = theme.night ? 0.28 : theme.rain ? 0.7 : 0.95;
+    this.smoke = new ParticlePool(scene, {
+      color: new THREE.Color(0.86, 0.87, 0.9).multiplyScalar(dim), opacity: 0.42, size: [0.7, 4.2], life: 1.5, count: 220,
+    });
+    this.dust = new ParticlePool(scene, {
+      color: new THREE.Color(DUST_COLOR[theme.biome]).multiplyScalar(dim), opacity: 0.5, size: [0.6, 3.4], life: 1.1,
+    });
+    this.flame = new ParticlePool(scene, {
+      color: new THREE.Color(0.35, 0.75, 2.6), opacity: 0.9, size: [0.55, 0.12], life: 0.16, additive: true, count: 60,
+    });
+    this.sparks = new ParticlePool(scene, {
+      color: new THREE.Color(5, 2.2, 0.6), opacity: 1, size: [0.2, 0.06], life: 0.5, gravity: 9, additive: true, count: 90,
+    });
+    this.spray = theme.rain
+      ? new ParticlePool(scene, { color: 0xb8c4d0, opacity: 0.2, size: [0.5, 3.2], life: 0.7, count: 260 })
+      : null;
     this.skids = new SkidMarks(scene);
-    this.rain = rainy ? new Rain(scene) : null;
+    this.rain = theme.rain ? new Rain(scene) : null;
   }
 
-  update(dt: number, car: Car, state: { drifting: boolean; onGrass: boolean; speedKmh: number }, cameraPos: THREE.Vector3): void {
+  /** Semburan percikan di titik benturan. */
+  burst(car: Car, intensity: number): void {
+    const v = car.body.linvel();
+    const base = new THREE.Vector3(v.x * 0.4, 2.2, v.z * 0.4);
+    const at = car.group.position.clone().addScaledVector(car.forwardDir(), 1.2).setY(0.5);
+    for (let i = 0; i < 10 + intensity * 26; i++) this.sparks.emit(at, base, 9, 1.4);
+  }
+
+  update(dt: number, player: Car, state: FxState, rivals: Car[], cameraPos: THREE.Vector3): void {
+    const v = player.body.linvel();
+    const velocity = new THREE.Vector3(v.x, 0, v.z);
     if (state.drifting && !state.onGrass) {
-      const v = car.body.linvel();
-      const velDir = new THREE.Vector3(v.x, 0, v.z);
       for (const side of [0, 1] as const) {
-        const wheel = car.rearWheelWorld(side);
-        if (Math.random() < dt * 45) this.smoke.emit(wheel, 0.35, 1.4);
-        this.skids.stamp(wheel, velDir);
+        const wheel = player.rearWheelWorld(side);
+        if (Math.random() < dt * 50) this.smoke.emit(wheel, velocity.clone().multiplyScalar(0.18).add(UP_SLOW), 1.6);
+        this.skids.stamp(wheel, velocity);
       }
     }
-    if (state.onGrass && state.speedKmh > 25) {
-      for (const side of [0, 1] as const) {
-        if (Math.random() < dt * 30) this.dust.emit(car.rearWheelWorld(side), 0.5, 1.0);
+    if (state.onGrass && state.speedKmh > 25) this.trail(this.dust, player, dt * 34, 1.8);
+    if (player.nitroActive || player.boostTime > 0) this.exhaust(player, velocity);
+
+    if (this.spray) {
+      for (const car of [player, ...rivals]) {
+        if (car.speedKmh() > 45) this.trail(this.spray, car, dt * 38, 1.4);
       }
     }
-    this.smoke.update(dt);
-    this.dust.update(dt);
+    for (const pool of [this.smoke, this.dust, this.flame, this.sparks, this.spray]) pool?.update(dt);
     this.rain?.update(dt, cameraPos);
+  }
+
+  private trail(pool: ParticlePool, car: Car, chance: number, jitter: number): void {
+    const v = car.body.linvel();
+    const velocity = new THREE.Vector3(v.x * 0.35, 1.3, v.z * 0.35);
+    for (const side of [0, 1] as const) {
+      if (Math.random() < chance) pool.emit(car.rearWheelWorld(side), velocity, jitter);
+    }
+  }
+
+  private exhaust(car: Car, velocity: THREE.Vector3): void {
+    const back = car.forwardDir();
+    const right = car.rightDir();
+    for (const side of [-0.42, 0.42]) {
+      const at = car.group.position.clone().addScaledVector(back, -2.02).addScaledVector(right, side);
+      at.y -= 0.38;
+      this.flame.emit(at, velocity.clone().addScaledVector(back, -4), 0.8, 0.08);
+    }
   }
 }

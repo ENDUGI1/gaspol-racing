@@ -2,6 +2,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { RenderPipeline } from './RenderPipeline';
 import { CameraRig } from './CameraRig';
 import { PhotoMode } from './PhotoMode';
+import { TvDirector } from './TvDirector';
+import { Showroom } from './Showroom';
 import { RaceSession } from './RaceSession';
 import { createMode } from './modes/createMode';
 import type { GameMode, ModeHost } from './modes/GameMode';
@@ -15,12 +17,14 @@ import { DeviceComfort } from './systems/DeviceComfort';
 import { StuckHint } from './systems/StuckHint';
 import { Hud, type MapDot } from '../ui/hud';
 import { Menu } from '../ui/menu';
-import { Input } from '../ui/input';
+import { Input, type InputState } from '../ui/input';
 import { ButtonLayoutEditor } from '../ui/ButtonLayoutEditor';
 import { GameAudio } from '../services/audio';
 import { haptic } from '../services/haptics';
 import { fetchTopGhost } from '../services/leaderboard';
-import { findCar } from '../entities/carPresets';
+import { CARS } from '../entities/carPresets';
+import { BOT_SKILLS } from '../entities/Bot';
+import { equippedCar } from '../data/garage';
 import { findTrack, TRACKS, type TrackDef } from '../world/tracks';
 import { trackSelfTooClose } from '../world/TrackData';
 import { preloadAssets, resolveKitModels } from '../world/models';
@@ -31,6 +35,7 @@ import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
 import { t } from '../core/i18n';
 
+type MenuBackdrop = 'race' | 'garage';
 type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
 
 const MAX_FRAME_DT = 0.05;
@@ -38,7 +43,6 @@ const HITSTOP_MS = 70;         // jeda sesaat pada benturan keras: memberi "bobo
 const HITSTOP_TIME_SCALE = 0.05;
 const HEAVY_CRASH = 0.7;
 const FLIP_RESET_S = 2.5;
-
 
 /**
  * Orkestrator: state machine (menu -> countdown -> balapan -> hasil) dan game loop.
@@ -51,6 +55,8 @@ export class Game implements ModeHost {
   private readonly pipeline: RenderPipeline;
   private readonly cameraRig: CameraRig;
   private readonly photo: PhotoMode;
+  private readonly tv: TvDirector;
+  private readonly showroom: Showroom;
   private readonly input: Input;
   private readonly menu: Menu;
   private readonly buttonEditor: ButtonLayoutEditor;
@@ -68,15 +74,23 @@ export class Game implements ModeHost {
   private clockOffset = 0;
   private timers: number[] = [];
   private hitstopLeft = 0;
+  private blur = 0;
+  /** Latar menu: balapan demo di sirkuit acak, atau ruang pamer garasi. */
+  private backdrop: MenuBackdrop | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.pipeline = new RenderPipeline(canvas);
     this.cameraRig = new CameraRig(this.pipeline.camera);
+    this.tv = new TvDirector(this.pipeline.camera);
+    this.showroom = new Showroom(canvas, this.pipeline.camera);
     this.countdown = new Countdown(this.hud, this.audio);
     this.audioDirector = new AudioDirector(this.audio);
-    this.quality = new QualityGovernor(() => {
-      this.pipeline.applyQuality();
-      this.hud.showToast(t('quality_auto'));
+    this.quality = new QualityGovernor({
+      setRenderScale: (scale) => this.pipeline.setRenderScale(scale),
+      onDowngrade: () => {
+        this.pipeline.applyQuality();
+        this.hud.showToast(t('quality_auto'));
+      },
     });
     this.photo = new PhotoMode(canvas, this.pipeline.camera, {
       onSave: () => this.pipeline.saveScreenshot(`gaspol-racing-${Date.now()}.png`),
@@ -107,9 +121,9 @@ export class Game implements ModeHost {
     button.textContent = 'MULAI 🏁';
     button.classList.remove('loading');
     overlay.addEventListener('click', () => {
-      overlay.classList.add('hidden');
       this.audio.start();
       this.audio.applyVolumes();
+      overlay.classList.add('hidden');
       this.state = 'menu';
       this.menu.showMain();
     }, { once: true });
@@ -123,6 +137,11 @@ export class Game implements ModeHost {
     this.state = 'finished';
     this.input.enabled = false;
     this.hud.showCenterText(banner);
+    this.session?.engageAutopilot();
+    this.session?.car.setFirstPerson(false);
+    this.session?.setNameplatesVisible(false);
+    this.tv.reset();
+    document.body.classList.add('broadcast');
     this.later(delayMs, () => {
       this.hud.showCenterText('');
       this.menu.showResults(result);
@@ -140,13 +159,14 @@ export class Game implements ModeHost {
 
   start(request: RaceRequest): void {
     this.clearTimers();
+    this.leaveBackdrop();
     this.disposeSession();
 
     const mode = createMode(this, request);
     const needs = mode.sessionNeeds();
     const session = new RaceSession({
       def: request.customDef ?? findTrack(request.trackId),
-      preset: findCar(request.carId),
+      preset: equippedCar(request.carId),
       gridSlot: needs.gridSlot,
       bots: needs.bots,
     });
@@ -160,12 +180,14 @@ export class Game implements ModeHost {
 
     this.session = session;
     this.mode = mode;
-    this.pipeline.attach(session.scene);
+    this.pipeline.attach(session.scene, session.look);
     this.audioDirector.reset();
     this.hud.setTrack(session.track);
+    this.pipeline.frameBesidePanel(0);
     this.cameraRig.snapBehind(session.car);
     if (!request.customDef) this.tracker.markTrackPlayed(request.trackId);
 
+    document.body.classList.remove('broadcast');
     document.body.classList.add('racing');
     this.menu.hide();
     this.input.enabled = false;
@@ -180,7 +202,7 @@ export class Game implements ModeHost {
     this.countdown.cancel();
     this.audio.silenceDriving();
     this.hud.showCenterText('');
-    document.body.classList.remove('racing');
+    document.body.classList.remove('racing', 'broadcast');
     this.state = 'menu';
     this.input.enabled = false;
     this.device.leaveRace();
@@ -191,6 +213,49 @@ export class Game implements ModeHost {
     this.session?.dispose();
     this.session = null;
     this.mode = null;
+  }
+
+  // ---------- Latar menu ----------
+
+  private showBackdrop(kind: MenuBackdrop): void {
+    if (this.state !== 'menu' || this.backdrop === kind) return;
+    this.leaveBackdrop();
+    this.backdrop = kind;
+    if (kind === 'garage') {
+      this.showroom.show(equippedCar(progress.car));
+      this.pipeline.attach(this.showroom.scene, this.showroom.look);
+      return;
+    }
+    this.session ??= createDemoRace();
+    this.pipeline.attach(this.session.scene, this.session.look);
+    this.tv.reset();
+  }
+
+  private leaveBackdrop(): void {
+    if (this.backdrop === 'garage') this.showroom.leave();
+    this.backdrop = null;
+  }
+
+  private updateBackdrop(dt: number): void {
+    if (this.backdrop === 'garage') {
+      this.showroom.update(dt, this.menu.dockWidth);
+      this.pipeline.frameBesidePanel(this.menu.dockWidth);
+      return;
+    }
+    const session = this.session;
+    if (!session) return;
+    session.simulate(dt, IDLE_INPUT, true);
+    this.updateBroadcast(dt, session);
+    session.fx.update(dt, session.car, { drifting: false, onGrass: false, speedKmh: session.car.speedKmh() },
+      session.bots.map((b) => b.car), this.pipeline.camera.position);
+  }
+
+  /** Kamera siaran TV: dipakai demo di menu dan setelah finis. */
+  private updateBroadcast(dt: number, session: RaceSession): void {
+    this.tv.update(dt, session.car, session.track);
+    this.pipeline.frameBesidePanel(this.menu.dockWidth);
+    session.updateWorld(dt);
+    this.pipeline.setSpeedBlur(0);
   }
 
   private togglePause(): void {
@@ -259,6 +324,8 @@ export class Game implements ModeHost {
       this.photo.aim(session.car.group.position);
     } else if (session && mode && this.isSimulating()) {
       this.step(session, mode, dt, now);
+    } else if (this.state === 'menu') {
+      this.updateBackdrop(dt);
     }
     if (render) this.pipeline.render();
   }
@@ -296,12 +363,22 @@ export class Game implements ModeHost {
 
     if (racing) this.updateRace(session, mode, tm);
     this.updateFeedback(session, tm, racing);
+    if (this.state === 'finished') {
+      this.updateBroadcast(dt, session);
+      return;
+    }
     this.updateHud(session, mode, tm);
-    this.cameraRig.update(dt, session.car, tm.speedKmh, {
-      lookBack: tm.input.lookBack,
-      finished: this.state === 'finished',
-    });
-    session.followSun();
+    this.cameraRig.update(dt, session.car, tm.speedKmh, { lookBack: tm.input.lookBack });
+    session.updateWorld(dt);
+    this.pipeline.setSpeedBlur(this.speedBlur(session, tm));
+  }
+
+  /** Tepi layar tertarik saat nitro / boost, dan tipis-tipis di kecepatan puncak. */
+  private speedBlur(session: RaceSession, tm: Telemetry): number {
+    const boosting = session.car.nitroActive || session.car.boostTime > 0;
+    const target = Math.max(0, (tm.speedKmh - 85) / 90) + (boosting ? 0.55 : 0);
+    this.blur += (Math.min(1, target) - this.blur) * Math.min(1, tm.dt * 5);
+    return this.blur;
   }
 
   private updateRace(session: RaceSession, mode: GameMode, tm: Telemetry): void {
@@ -321,7 +398,7 @@ export class Game implements ModeHost {
   private updateFeedback(session: RaceSession, tm: Telemetry, racing: boolean): void {
     const car = session.car;
     this.audioDirector.update(session, tm, racing);
-    session.fx.update(tm.dt, car, tm, this.pipeline.camera.position);
+    session.fx.update(tm.dt, car, tm, session.bots.map((b) => b.car), this.pipeline.camera.position);
 
     this.playFeedback(car, tm);
   }
@@ -334,6 +411,7 @@ export class Game implements ModeHost {
   private playFeedback(car: RaceSession['car'], tm: Telemetry): void {
     if (tm.crash > 0) {
       this.audio.crash(tm.crash);
+      this.session?.fx.burst(car, tm.crash);
       this.cameraRig.addTrauma(0.15 + tm.crash * 0.55);
       haptic(120 + tm.crash * 160, tm.crash, tm.crash * 0.5);
       if (tm.crash > 0.35) car.applyDamage(tm.crash);
@@ -355,19 +433,29 @@ export class Game implements ModeHost {
   private updateHud(session: RaceSession, mode: GameMode, tm: Telemetry): void {
     const car = session.car;
     const dots: MapDot[] = [{ pos: car.group.position, color: '#ff5f4d' }, ...mode.extraMapDots()];
-    this.hud.update(
-      tm.speedKmh, tm.gear, session.lapTimer, mode.hudLaps,
-      mode.hudStatus(tm.now), car.nitroCharge, car.nitroActive, dots
-    );
+    this.hud.update({
+      speedKmh: tm.speedKmh,
+      gear: tm.gear,
+      rpm: tm.rpm,
+      lap: session.lapTimer,
+      totalLaps: mode.hudLaps,
+      status: mode.hudStatus(tm.now),
+      nitroCharge: car.nitroCharge,
+      nitroActive: car.nitroActive,
+      dots,
+      standings: mode.liveStandings(),
+    });
   }
 
   // ---------- Wiring UI ----------
 
   private createMenu(): Menu {
     const menu = new Menu({
-      onStart: (trackId, carId, mode, opts) => this.start({ trackId, carId, mode, opts }),
+      onStart: (trackId, carId, mode, opts) => this.wipeTo(() => this.start({ trackId, carId, mode, opts })),
       onPlayCustom: (points) => this.playCustomTrack(points),
       onStartGhost: (trackId) => this.raceWorldRecordGhost(trackId),
+      onBackdrop: (kind) => this.showBackdrop(kind),
+      onPreviewCar: (carId) => this.showroom.show(equippedCar(carId)),
       onPhoto: () => this.enterPhoto(),
       onEditButtons: () => {
         menu.hide();
@@ -410,6 +498,16 @@ export class Game implements ModeHost {
       .catch(() => this.hud.showToast(t('lb_offline')));
   }
 
+  /** Tirai papan catur menutup layar selagi dunia baru dibangun (~setengah detik). */
+  private wipeTo(build: () => void): void {
+    const wipe = document.getElementById('wipe')!;
+    wipe.className = 'cover';
+    setTimeout(() => {
+      build();
+      requestAnimationFrame(() => { wipe.className = 'reveal'; });
+    }, 260);
+  }
+
   private bindGlobalUi(): void {
     document.getElementById('btn-mute')!.addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).innerHTML = this.audio.toggleMute() ? '&#128263;' : '&#128266;';
@@ -446,4 +544,15 @@ export class Game implements ModeHost {
       audio: game.audio,
     };
   }
+}
+
+const IDLE_INPUT = (): InputState => ({ steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false, lookBack: false });
+
+/** Balapan demo untuk latar menu: sirkuit & mobil acak, semuanya dikemudikan AI. */
+function createDemoRace(): RaceSession {
+  const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
+  const session = new RaceSession({ def: pick(TRACKS), preset: equippedCar(pick(CARS).id), gridSlot: 0, bots: BOT_SKILLS });
+  session.engageAutopilot();
+  session.setNameplatesVisible(false);
+  return session;
 }

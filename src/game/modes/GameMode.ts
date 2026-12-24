@@ -1,4 +1,4 @@
-import type { Hud, MapDot } from '../../ui/hud';
+import type { Hud, MapDot, TowerRow } from '../../ui/hud';
 import type { GameAudio } from '../../services/audio';
 import type { BotSkill } from '../../entities/Bot';
 import type { RaceSession } from '../RaceSession';
@@ -43,6 +43,8 @@ export interface GameMode {
   /** Teks status besar di tengah atas HUD (posisi, skor, timer). */
   hudStatus(now: number): string | null;
   extraMapDots(): MapDot[];
+  /** Klasemen langsung untuk papan di kiri layar; kosong = tidak ada. */
+  liveStandings(): TowerRow[];
 }
 
 /** Default no-op supaya tiap mode hanya menulis yang relevan. */
@@ -61,6 +63,7 @@ export abstract class BaseMode implements GameMode {
   update(_tm: Telemetry): void {}
   hudStatus(_now: number): string | null { return null; }
   extraMapDots(): MapDot[] { return []; }
+  liveStandings(): TowerRow[] { return []; }
 }
 
 /** Banner delta antar-lap ala F1 (hijau = lebih cepat dari lap terbaik sesi ini). */

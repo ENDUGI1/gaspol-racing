@@ -142,16 +142,16 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 ## 💅 v0.6 — Polesan Tampilan & Gameplay (kandidat berikutnya)
 
 ### Tampilan
-- [ ] **Lampu rem & sein** — taillight menyala terang saat ngerem (bloom sudah siap)
-- [ ] **Efek kecepatan layar** — vignette + garis kecepatan tipis di tepi layar saat >100 km/h / nitro
-- [ ] **Countdown lampu F1** — 5 lampu merah padam serentak, bukan angka
+- [x] **Lampu rem & sein** — taillight menyala terang saat ngerem (bloom sudah siap)
+- [x] **Efek kecepatan layar** — vignette + garis kecepatan tipis di tepi layar saat >100 km/h / nitro
+- [x] **Countdown lampu F1** — 5 lampu merah padam serentak, bukan angka
 - [ ] **Confetti + fireworks** saat menang balapan / rekor baru
-- [ ] **Livery/warna mobil bisa diganti** di garasi (tint material bodi)
-- [ ] **Transisi layar** — wipe papan catur antar menu ↔ balapan
-- [ ] **Preview 3D mobil di garasi** (turntable kecil)
+- [x] **Livery/warna mobil bisa diganti** di garasi (tint material bodi)
+- [x] **Transisi layar** — wipe papan catur antar menu ↔ balapan
+- [x] **Preview 3D mobil di garasi** (turntable kecil)
 
 ### Gameplay
-- [ ] **Mini-turbo ala kart** — drift makin lama, lepas rem tangan = boost singkat (mekanik paling nagih)
+- [x] **Mini-turbo ala kart** — drift makin lama, lepas rem tangan = boost singkat (mekanik paling nagih)
 - [ ] **Rolling start & formation lap** opsional
 - [ ] **Bot punya nama & warna konsisten + statistik rival** ("Dika menang 3x lawanmu")
 - [ ] **Sektor waktu (S1/S2/S3)** dengan delta per sektor ala F1
@@ -160,5 +160,24 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 ---
 
-**Status:** v0.5.2 — bug suara pause, AI mundur di start, mekanik setir & kamera dipoles,
-credits DREZANTARA ✅. Sebelumnya: v0.5.1 fix cone/editor/bangunan, v0.5 konten besar.
+## 🎬 v0.7 — Perombakan Grafis & Presentasi
+
+- [x] **Empat dunia berbeda** — medan, langit, vegetasi, kota malam, semuanya prosedural & ter-instancing
+- [x] **Render HDR** — pantulan lingkungan, cat clearcoat, bloom, ACES, blur kecepatan
+- [x] **Resolusi dinamis** — resolusi turun bertahap saat FPS jatuh, naik lagi saat longgar
+- [x] **Kamera kejar baru** mengikuti arah gerak + sapuan pembuka saat lampu start
+- [x] **HUD baru** — klasemen langsung dengan selisih, gugus kecepatan/gigi/nitro, pelat nama lawan
+- [x] **Garasi 3D** dengan 11 warna cat, **demo balapan** di latar menu, **siaran TV** setelah finis
+- [x] **Kokpit baru** — dashboard, setir, speedometer jarum yang hidup, pilar, spion, kap mesin
+- [x] **Hasil balapan** menampilkan waktu & selisih, bukan DNF
+- [x] **Penyok tanpa sobekan** — bodi terdorong ke dalam di titik benturan
+- [x] **Offline sungguhan** — model 3D ikut di-precache; library dipisah dari kode game
+
+### Kandidat berikutnya
+- [ ] Rekam ulang `public/gameplay.gif` dengan grafis baru
+- [ ] Elevasi lintasan (tanjakan & turunan)
+- [ ] Spion kokpit yang benar-benar memantulkan lawan di belakang
+
+---
+
+**Status:** v0.7 ✅. Riwayat sebelumnya ada di log git.

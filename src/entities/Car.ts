@@ -102,7 +102,7 @@ export class Car {
 
   /** Posisi roda belakang (dunia) untuk asap & bekas ban. */
   rearWheelWorld(side: 0 | 1): THREE.Vector3 {
-    const local = new THREE.Vector3(side === 0 ? -CFG.wheel.x : CFG.wheel.x, -0.45, -CFG.wheel.z);
+    const local = new THREE.Vector3(side === 0 ? -CFG.wheel.x : CFG.wheel.x, -0.7, -CFG.wheel.z);
     return local.applyQuaternion(this.group.quaternion).add(this.group.position);
   }
 

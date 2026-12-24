@@ -35,6 +35,8 @@ export interface TrackProgress {
 }
 export interface Progress {
   car: string;
+  /** Warna cat per id mobil. */
+  paints: Record<string, number>;
   tracks: Record<string, TrackProgress>;
   achievements: string[];
   dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
@@ -43,7 +45,7 @@ export interface Progress {
 
 const PROGRESS_KEY = 'gaspol-progress';
 export const progress: Progress = {
-  car: 'merah', tracks: {}, achievements: [], dailyDone: '', tutorialDone: false,
+  car: 'merah', paints: {}, tracks: {}, achievements: [], dailyDone: '', tutorialDone: false,
   ...loadJson(PROGRESS_KEY),
 };
 export function saveProgress() { saveJson(PROGRESS_KEY, progress); }

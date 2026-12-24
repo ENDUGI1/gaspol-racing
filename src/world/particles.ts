@@ -1,95 +1,201 @@
 import * as THREE from 'three';
+import { puffTexture } from './textures';
 
-const HIDDEN_Y = -1000;
+export interface PuffStyle {
+  color: THREE.ColorRepresentation;
+  opacity: number;
+  /** Diameter (m) saat lahir dan saat mati. */
+  size: [start: number, end: number];
+  /** Umur dasar (detik); tiap partikel bervariasi ±30%. */
+  life: number;
+  gravity?: number;
+  /** Cahaya (api, percikan) alih-alih asap. */
+  additive?: boolean;
+  count?: number;
+}
 
-/** Pool partikel sederhana berbasis THREE.Points (satu warna per pool) */
+const VERTEX = /* glsl */ `
+  attribute float aAge;   // 0 lahir .. 1 mati (>= 1 = tidak digambar)
+  attribute float aSpin;
+  uniform vec2 uSize;
+  uniform float uViewport;
+  varying float vAge;
+  varying float vSpin;
+  varying float vFogDepth;
+  void main() {
+    vAge = aAge;
+    vSpin = aSpin + aAge * 1.5 * sign(aSpin - 3.14);
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vFogDepth = -mv.z;
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = aAge >= 1.0 ? 0.0 : mix(uSize.x, uSize.y, sqrt(aAge)) * projectionMatrix[1][1] * uViewport * 0.5 / max(-mv.z, 0.1);
+    if (aAge >= 1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  }
+`;
+
+const FRAGMENT = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uNearFade;
+  varying float vAge;
+  varying float vSpin;
+  varying float vFogDepth;
+  void main() {
+    vec2 p = gl_PointCoord - 0.5;
+    float c = cos(vSpin), s = sin(vSpin);
+    float a = texture2D(uMap, vec2(c * p.x - s * p.y, s * p.x + c * p.y) + 0.5).a;
+    float fade = smoothstep(0.0, 0.08, vAge) * (1.0 - vAge) * (1.0 - vAge);
+    gl_FragColor = vec4(uColor, a * uOpacity * fade * mix(1.0, smoothstep(1.0, 4.0, vFogDepth), uNearFade));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Kolam partikel lembut: lahir kecil, membesar, lalu memudar. Satu draw call per kolam. */
 export class ParticlePool {
-  private points: THREE.Points;
-  private positions: Float32Array;
-  private velocities: Float32Array;
-  private life: Float32Array;
+  private readonly positions: Float32Array;
+  private readonly velocities: Float32Array;
+  private readonly age: Float32Array;
+  private readonly spin: Float32Array;
+  private readonly rate: Float32Array;
+  private readonly geometry = new THREE.BufferGeometry();
+  private readonly count: number;
+  private readonly gravity: number;
   private cursor = 0;
-  private count: number;
+  private alive = 0;
 
-  constructor(scene: THREE.Scene, color: number, size: number, count = 160) {
-    this.count = count;
+  constructor(scene: THREE.Scene, private readonly style: PuffStyle) {
+    const count = (this.count = style.count ?? 160);
+    this.gravity = style.gravity ?? 0;
     this.positions = new Float32Array(count * 3);
     this.velocities = new Float32Array(count * 3);
-    this.life = new Float32Array(count);
-    for (let i = 0; i < count; i++) this.positions[i * 3 + 1] = HIDDEN_Y;
+    this.age = new Float32Array(count).fill(1);
+    this.spin = Float32Array.from({ length: count }, () => Math.random() * 6.28);
+    this.rate = new Float32Array(count).fill(1);
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    this.geometry.setAttribute('aAge', new THREE.BufferAttribute(this.age, 1));
+    this.geometry.setAttribute('aSpin', new THREE.BufferAttribute(this.spin, 1));
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    const mat = new THREE.PointsMaterial({
-      color, size, transparent: true, opacity: 0.4, depthWrite: false, sizeAttenuation: true,
+    const material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: style.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: {
+        uMap: { value: puffTexture() },
+        uColor: { value: new THREE.Color(style.color) },
+        uOpacity: { value: style.opacity },
+        uSize: { value: new THREE.Vector2(...style.size) },
+        uViewport: { value: 720 },
+        uNearFade: { value: style.additive ? 0 : 1 },
+      },
     });
-    this.points = new THREE.Points(geo, mat);
-    this.points.frustumCulled = false;
-    scene.add(this.points);
+    const points = new THREE.Points(this.geometry, material);
+    points.frustumCulled = false;
+    const viewport = new THREE.Vector2();
+    points.onBeforeRender = (renderer) => {
+      material.uniforms.uViewport.value = renderer.getDrawingBufferSize(viewport).y;
+    };
+    scene.add(points);
   }
 
-  emit(pos: THREE.Vector3, spread = 0.4, upVel = 1.2) {
+  /** Lahirkan satu partikel; `velocity` = arah dasar (m/s), `jitter` = acakannya. */
+  emit(pos: THREE.Vector3, velocity: THREE.Vector3, jitter: number, spread = 0.2): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.count;
-    this.positions[i * 3] = pos.x + (Math.random() - 0.5) * spread;
-    this.positions[i * 3 + 1] = pos.y;
-    this.positions[i * 3 + 2] = pos.z + (Math.random() - 0.5) * spread;
-    this.velocities[i * 3] = (Math.random() - 0.5) * 1.5;
-    this.velocities[i * 3 + 1] = upVel * (0.6 + Math.random() * 0.8);
-    this.velocities[i * 3 + 2] = (Math.random() - 0.5) * 1.5;
-    this.life[i] = 0.7 + Math.random() * 0.5;
+    const r = () => Math.random() - 0.5;
+    this.positions.set([pos.x + r() * spread, pos.y + r() * spread * 0.5, pos.z + r() * spread], i * 3);
+    this.velocities.set([velocity.x + r() * jitter, velocity.y + r() * jitter * 0.7, velocity.z + r() * jitter], i * 3);
+    this.age[i] = 0;
+    this.rate[i] = 1 / (this.style.life * (0.7 + Math.random() * 0.6));
+    this.alive = Math.max(this.alive, 1);
   }
 
-  update(dt: number) {
+  update(dt: number): void {
+    if (this.alive === 0) return;
+    this.alive = 0;
+    const drag = Math.exp(-dt * 1.6);
     for (let i = 0; i < this.count; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
-      if (this.life[i] <= 0) {
-        this.positions[i * 3 + 1] = HIDDEN_Y;
-        continue;
-      }
-      this.positions[i * 3] += this.velocities[i * 3] * dt;
-      this.positions[i * 3 + 1] += this.velocities[i * 3 + 1] * dt;
-      this.positions[i * 3 + 2] += this.velocities[i * 3 + 2] * dt;
+      if (this.age[i] >= 1) continue;
+      this.age[i] = Math.min(1, this.age[i] + dt * this.rate[i]);
+      this.alive++;
+      const k = i * 3;
+      this.velocities[k] *= drag;
+      this.velocities[k + 1] = this.velocities[k + 1] * drag - this.gravity * dt;
+      this.velocities[k + 2] *= drag;
+      this.positions[k] += this.velocities[k] * dt;
+      this.positions[k + 1] = Math.max(0.03, this.positions[k + 1] + this.velocities[k + 1] * dt);
+      this.positions[k + 2] += this.velocities[k + 2] * dt;
     }
-    this.points.geometry.getAttribute('position').needsUpdate = true;
+    this.geometry.getAttribute('position').needsUpdate = true;
+    this.geometry.getAttribute('aAge').needsUpdate = true;
   }
 }
 
-/** Hujan: tirai titik jatuh di sekitar kamera, wrap-around */
+/** Hujan: garis-garis tipis yang miring melawan gerak kamera, dibungkus di kotak sekitar kamera. */
 export class Rain {
-  private points: THREE.Points;
-  private positions: Float32Array;
-  private count = 900;
-  private box = { x: 60, y: 30, z: 60 };
+  private readonly material: THREE.ShaderMaterial;
+  private readonly lastCamera = new THREE.Vector3();
+  private readonly drift = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene) {
-    this.positions = new Float32Array(this.count * 3);
-    for (let i = 0; i < this.count; i++) {
-      this.positions[i * 3] = (Math.random() - 0.5) * this.box.x;
-      this.positions[i * 3 + 1] = Math.random() * this.box.y;
-      this.positions[i * 3 + 2] = (Math.random() - 0.5) * this.box.z;
+  constructor(scene: THREE.Scene, count = 2200) {
+    const seed = new Float32Array(count * 6);
+    const end = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const s = [Math.random(), Math.random(), Math.random()];
+      seed.set([...s, ...s], i * 6);
+      end[i * 2 + 1] = 1;
     }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    const mat = new THREE.PointsMaterial({
-      color: 0xaac4dd, size: 0.14, transparent: true, opacity: 0.6, depthWrite: false,
+    geo.setAttribute('position', new THREE.BufferAttribute(seed, 3));
+    geo.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
+    this.material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uCenter: { value: new THREE.Vector3() },
+        uFall: { value: 0 },
+        uStreak: { value: new THREE.Vector3(0, 0.8, 0) },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aEnd;
+        uniform vec3 uCenter, uStreak;
+        uniform float uFall;
+        varying float vAlpha;
+        const vec3 BOX = vec3(46.0, 22.0, 46.0);
+        void main() {
+          vec3 p = position * BOX;
+          p.y -= uFall * (0.85 + position.x * 0.3);
+          p = mod(p - uCenter, BOX) - BOX * 0.5 + uCenter;
+          p += uStreak * aEnd;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          vAlpha = (0.12 + 0.3 * aEnd) * smoothstep(0.6, 3.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vAlpha;
+        void main() {
+          gl_FragColor = vec4(0.72, 0.8, 0.9, vAlpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     });
-    this.points = new THREE.Points(geo, mat);
-    this.points.frustumCulled = false;
-    scene.add(this.points);
+    const lines = new THREE.LineSegments(geo, this.material);
+    lines.frustumCulled = false;
+    scene.add(lines);
   }
 
-  update(dt: number, center: THREE.Vector3) {
-    this.points.position.set(center.x, 0, center.z);
-    for (let i = 0; i < this.count; i++) {
-      this.positions[i * 3 + 1] -= 28 * dt;
-      if (this.positions[i * 3 + 1] < 0) {
-        this.positions[i * 3 + 1] = this.box.y;
-        this.positions[i * 3] = (Math.random() - 0.5) * this.box.x;
-        this.positions[i * 3 + 2] = (Math.random() - 0.5) * this.box.z;
-      }
+  update(dt: number, camera: THREE.Vector3): void {
+    const u = this.material.uniforms;
+    u.uFall.value += dt * 26;
+    if (dt > 0) {
+      const v = camera.clone().sub(this.lastCamera).divideScalar(dt);
+      if (v.lengthSq() < 6400) this.drift.lerp(v, Math.min(1, dt * 6));
     }
-    this.points.geometry.getAttribute('position').needsUpdate = true;
+    this.lastCamera.copy(camera);
+    u.uCenter.value.copy(camera);
+    u.uStreak.value.set(-this.drift.x, 26, -this.drift.z).multiplyScalar(0.032);
   }
 }

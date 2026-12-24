@@ -22,7 +22,12 @@ export interface RaceRequest {
   gridSlot?: number;
 }
 
-export interface Standing { name: string; you: boolean; finished: boolean }
+export interface Standing {
+  name: string;
+  you: boolean;
+  /** Pemenang: `ms` = waktu total. Lainnya: selisih ke pemenang; `laps` > 0 kalau tertinggal lap penuh. */
+  gap: { ms: number; laps: number };
+}
 
 export interface ResultData {
   mode: RaceMode;

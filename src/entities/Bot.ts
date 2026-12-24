@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
-import { Car, type Surface } from './Car';
-import type { CarPreset } from './carPresets';
+import type { Car, Surface } from './Car';
 import type { TrackData } from '../world/TrackData';
 import type { InputState } from '../ui/input';
 import { LapTimer } from '../world/LapTimer';
@@ -66,11 +64,11 @@ export function estimateLapMs(track: TrackData, skill: BotSkill): number {
   return seconds * 1000 * 1.1; // +10%: percepatan tidak instan
 }
 
-/** Bot AI: fisika Car yang sama dengan pemain, dikemudikan mengikuti garis tengah lintasan. */
+/**
+ * Pengemudi AI untuk sebuah Car — fisikanya sama persis dengan mobil pemain.
+ * Dipakai lawan, demo di menu, dan autopilot mobil pemain setelah finis.
+ */
 export class Bot {
-  readonly car: Car;
-  private track: TrackData;
-  private skill: BotSkill;
   /** Penghitung lap yang sama dengan pemain (wajib lewat checkpoint, tahan lap palsu). */
   private lapTimer: LapTimer;
   private clockMs = 0;
@@ -80,17 +78,7 @@ export class Bot {
   private lane = 0;
   private laneHold = 0;
 
-  constructor(
-    world: RAPIER.World,
-    scene: THREE.Scene,
-    track: TrackData,
-    preset: CarPreset,
-    skill: BotSkill,
-    gridSlot: number
-  ) {
-    this.track = track;
-    this.skill = skill;
-    this.car = new Car(world, scene, track, preset, track.gridSlot(gridSlot));
+  constructor(readonly car: Car, private readonly track: TrackData, private readonly skill: BotSkill) {
     this.lapTimer = new LapTimer(track);
   }
 

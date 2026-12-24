@@ -41,12 +41,12 @@ export class GhostPlayer {
     this.frameCount = Math.floor(data.frames.length / 7);
 
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x58c4ff, transparent: true, opacity: 0.35, depthWrite: false,
+      color: 0x58c4ff, emissive: 0x1a6fb0, transparent: true, opacity: 0.35, depthWrite: false,
     });
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8), mat);
-    body.position.y = -0.1;
+    body.position.y = -0.36;
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.6), mat);
-    cabin.position.set(0, 0.4, -0.25);
+    cabin.position.set(0, 0.12, -0.25);
     this.group.add(body, cabin);
     this.group.visible = false;
     scene.add(this.group);

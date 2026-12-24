@@ -6,6 +6,8 @@ import { stats, markStatsDirty } from '../../data/progress';
 import { unlockAchievement } from '../../data/achievements';
 import { settings } from '../../data/settings';
 import { t } from '../../core/i18n';
+import type { Telemetry } from '../systems/Telemetry';
+import type { TowerRow } from '../../ui/hud';
 
 /** Skill bot disesuaikan tingkat kesulitan: kecepatan lurus + keberanian menikung. */
 export function botsFor(opts: RaceOpts): BotSkill[] {
@@ -14,6 +16,8 @@ export function botsFor(opts: RaceOpts): BotSkill[] {
   return BOT_SKILLS.map((skill) => ({ ...skill, topSpeed: skill.topSpeed * mul, grip: skill.grip * gripMul }));
 }
 
+const cssColor = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
+
 /** Balapan melawan 3 bot sampai jumlah lap tercapai. */
 export class RaceVsAiMode extends BaseMode {
   readonly id = 'race' as const;
@@ -21,8 +25,10 @@ export class RaceVsAiMode extends BaseMode {
   private opts: RaceOpts;
   private delta: LapDelta;
   private lapTimes: number[] = [];
-  /** Indeks bot sesuai urutan mereka melintasi garis finis terakhir. */
-  private botFinishOrder: number[] = [];
+  /** Waktu total tiap bot yang sudah finis (ms sejak lampu padam), menurut indeks bot. */
+  private botFinishMs = new Map<number, number>();
+  private startedAt = 0;
+  private now = 0;
 
   constructor(host: ModeHost, request: RaceRequest) {
     super(host, request);
@@ -35,13 +41,18 @@ export class RaceVsAiMode extends BaseMode {
     return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts) };
   }
 
+  onGo(now: number): void {
+    this.startedAt = this.now = now;
+  }
+
   onLapComplete(ms: number): void {
     this.lapTimes.push(ms);
     this.delta.record(ms);
     if (this.session.lapTimer.lapCount >= this.opts.laps) this.finishRace();
   }
 
-  update(): void {
+  update(tm: Telemetry): void {
+    this.now = tm.now;
     this.recordBotFinishers();
   }
 
@@ -50,7 +61,21 @@ export class RaceVsAiMode extends BaseMode {
   }
 
   extraMapDots() {
-    return this.session.bots.map((b) => ({ pos: b.car.group.position, color: '#ffffff' }));
+    return this.session.bots.map((b) => ({ pos: b.car.group.position, color: cssColor(b.car.preset.color) }));
+  }
+
+  /** Selisih ditampilkan dalam detik ke pemimpin, dihitung dari jarak & kecepatan mobil itu sendiri. */
+  liveStandings(): TowerRow[] {
+    const { bots, car, track } = this.session;
+    const entries = [
+      { id: 'you', name: settings.playerName || t('you'), you: true, car, progress: this.session.playerProgress() },
+      ...bots.map((bot, i) => ({ id: `bot${i}`, name: BOT_NAMES[i], you: false, car: bot.car, progress: bot.totalProgress() })),
+    ].sort((a, b) => b.progress - a.progress);
+    const leader = entries[0].progress;
+    return entries.map((e, i) => {
+      const seconds = ((leader - e.progress) * track.lapLength) / Math.max(12, e.car.speedKmh() / 3.6);
+      return { id: e.id, name: e.name, you: e.you, color: cssColor(e.car.preset.color), gap: i === 0 ? t('leader') : `+${seconds.toFixed(1)}` };
+    });
   }
 
   private finishRace(): void {
@@ -76,27 +101,33 @@ export class RaceVsAiMode extends BaseMode {
     }, 1800);
   }
 
-  /** Catat bot yang melintasi garis finis terakhir, sesuai urutan kedatangan. */
   private recordBotFinishers(): void {
     this.session.bots.forEach((bot, i) => {
-      if (bot.laps >= this.opts.laps && !this.botFinishOrder.includes(i)) this.botFinishOrder.push(i);
+      if (bot.laps >= this.opts.laps && !this.botFinishMs.has(i)) this.botFinishMs.set(i, this.now - this.startedAt);
     });
   }
 
   /**
-   * Klasemen akhir: bot yang sudah finis duluan (urut waktu finis), lalu pemain,
-   * lalu bot yang belum finis (urut jarak tempuh, ditandai DNF).
+   * Klasemen akhir saat pemain finis. Bot yang masih di lintasan mendapat perkiraan waktu
+   * dari sisa jarak dibagi kecepatan rata-ratanya sendiri selama balapan.
    */
   private standings(): Standing[] {
     this.recordBotFinishers(); // tangkap bot yang finis di frame yang sama
-    const botName = (i: number) => `Bot ${BOT_NAMES[i] ?? i + 1}`;
-    const finishedBots = this.botFinishOrder.map((i) => ({ name: botName(i), you: false, finished: true }));
-    const unfinishedBots = this.session.bots
-      .map((bot, i) => ({ i, progress: bot.totalProgress() }))
-      .filter(({ i }) => !this.botFinishOrder.includes(i))
-      .sort((a, b) => b.progress - a.progress)
-      .map(({ i }) => ({ name: botName(i), you: false, finished: false }));
-    const player = { name: settings.playerName || t('you'), you: true, finished: true };
-    return [...finishedBots, player, ...unfinishedBots];
+    const elapsed = this.now - this.startedAt;
+    const entries = [
+      { name: settings.playerName || t('you'), you: true, ms: elapsed, lapsBehind: 0 },
+      ...this.session.bots.map((bot, i) => {
+        const done = Math.max(0.05, bot.totalProgress());
+        const remaining = Math.max(0, this.opts.laps - done);
+        const finished = this.botFinishMs.get(i);
+        return {
+          name: BOT_NAMES[i], you: false,
+          ms: finished ?? elapsed * (1 + remaining / done),
+          lapsBehind: finished === undefined ? Math.floor(remaining) : 0,
+        };
+      }),
+    ].sort((a, b) => a.ms - b.ms);
+    const winner = entries[0].ms;
+    return entries.map((e, i) => ({ name: e.name, you: e.you, gap: { ms: i === 0 ? e.ms : e.ms - winner, laps: e.lapsBehind } }));
   }
 }

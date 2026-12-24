@@ -3,6 +3,8 @@ import { medalTargets, trackDataOf } from '../world/TrackData';
 import { CARS } from '../entities/carPresets';
 import { formatTime, escapeHtml } from '../core/format';
 import { t } from '../core/i18n';
+import { PAINT_SWATCHES } from '../entities/carPaint';
+import { choosePaint, paintOf } from '../data/garage';
 import { trackLinkUrl, type TrackPoints } from '../core/trackLink';
 import { settings, saveSettings } from '../data/settings';
 import { progress, saveProgress, stats } from '../data/progress';
@@ -10,7 +12,7 @@ import { ACHIEVEMENTS } from '../data/achievements';
 import { careerState } from '../data/career';
 import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
-import type { Difficulty, RaceMode, RaceOpts, ResultData } from '../game/types';
+import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing } from '../game/types';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
 
@@ -18,6 +20,9 @@ export interface MenuCallbacks {
   onStart: (trackId: string, carId: string, mode: RaceMode, opts?: RaceOpts) => void;
   onStartGhost: (trackId: string) => void;
   onPlayCustom: (points: TrackPoints) => void;
+  /** Ganti pemandangan di balik menu utama. */
+  onBackdrop: (kind: 'race' | 'garage') => void;
+  onPreviewCar: (carId: string) => void;
   onPhoto: () => void;
   onEditButtons: () => void;
   onResume: () => void;
@@ -41,13 +46,26 @@ export class Menu {
     this.visible = false;
   }
 
-  private show(html: string) {
-    this.el.innerHTML = `<div class="panel">${html}</div>`;
+  /** Lebar area yang ditutup panel (px) — garasi menggeser mobil ke sisanya. */
+  get dockWidth(): number {
+    return this.visible ? this.panelWidth : 0;
+  }
+
+  private panelWidth = 0;
+  private lastView = '';
+
+  /** @param view nama layar; panel hanya beranimasi masuk saat layarnya benar-benar berganti */
+  private show(html: string, view = '') {
+    const still = view !== '' && view === this.lastView && this.visible;
+    this.el.innerHTML = `<div class="panel${still ? ' still' : ''}">${html}</div>`;
     this.el.style.display = 'flex';
     this.visible = true;
+    this.lastView = view;
+    this.panelWidth = (this.el.firstElementChild as HTMLElement).offsetWidth;
   }
 
   showMain() {
+    this.cb.onBackdrop('race');
     const daily = getDailyChallenge(dailySeed());
     const done = progress.dailyDone === todayStr();
     this.show(`
@@ -56,24 +74,20 @@ export class Menu {
         <b>🔥 ${t('daily_challenge')}</b><br />
         ${done ? t('daily_done') : t('daily_target', { track: daily.def.name, time: formatTime(daily.targetMs) })}
       </div>
-      <button class="mbtn primary" data-act="trial">🏁 ${t('play_timetrial')}</button>
-      <button class="mbtn primary" data-act="race">🏆 ${t('play_race')}</button>
-      <div class="mrow">
-        <button class="mbtn primary" data-act="drift">💨 ${t('play_drift')}</button>
-        <button class="mbtn primary" data-act="rush">⏱ ${t('play_rush')}</button>
-      </div>
+      <nav class="modes">
+        ${modeRow('race', t('play_race'), t('desc_race'))}
+        ${modeRow('trial', t('play_timetrial'), t('desc_trial'))}
+        ${modeRow('drift', t('play_drift'), t('desc_drift'))}
+        ${modeRow('rush', t('play_rush'), t('desc_rush'))}
+      </nav>
       ${this.linkedTrack ? `<button class="mbtn" data-act="custom">${t('play_custom')}</button>` : ''}
-      <div class="mrow">
-        <button class="mbtn" data-act="garage">🚗 ${t('garage')}</button>
-        <button class="mbtn" data-act="career">🎖 ${t('career')}</button>
-      </div>
-      <div class="mrow">
-        <button class="mbtn" data-act="scoreboard">🏅 ${t('scoreboard')}</button>
-        <button class="mbtn" data-act="stats">📊 ${t('statistics')}</button>
-      </div>
-      <div class="mrow">
-        <button class="mbtn" data-act="editor">🔧 ${t('editor')}</button>
-        <button class="mbtn" data-act="settings">⚙️ ${t('settings')}</button>
+      <div class="subnav">
+        <button class="mbtn" data-act="garage">${t('garage')}</button>
+        <button class="mbtn" data-act="career">${t('career')}</button>
+        <button class="mbtn" data-act="scoreboard">${t('scoreboard')}</button>
+        <button class="mbtn" data-act="stats">${t('statistics')}</button>
+        <button class="mbtn" data-act="editor">${t('editor')}</button>
+        <button class="mbtn" data-act="settings">${t('settings')}</button>
       </div>
       <div class="credit">© 2026 <b>DREZANTARA</b> • anfauzan_</div>
     `);
@@ -106,8 +120,10 @@ export class Menu {
         : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? MEDAL_ICON[tp.medal] : ''}</span>
            <span class="targets">🥇${fmtShort(targets.gold)} 🥈${fmtShort(targets.silver)} 🥉${fmtShort(targets.bronze)}</span>`;
       return `
-        <button class="card" data-track="${def.id}">
+        <button class="card track biome-${def.theme.biome}" data-track="${def.id}">
+          ${trackOutline(def)}
           <b>${def.name}</b>
+          <span>${t('track_' + def.id)}</span>
           ${info}
         </button>`;
     }).join('');
@@ -149,7 +165,7 @@ export class Menu {
       </div>
       <button class="mbtn primary" data-act="go">${t('setup_go')}</button>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
-    `);
+    `, 'setup');
     this.el.querySelectorAll<HTMLElement>('[data-pill]').forEach((b) =>
       b.addEventListener('click', () => {
         const [group, val] = b.dataset.pill!.split(':');
@@ -165,26 +181,49 @@ export class Menu {
     });
   }
 
-  showGarage() {
-    const cards = CARS.map((c) => `
-      <button class="card ${progress.car === c.id ? 'selected' : ''}" data-car="${c.id}">
-        <span class="swatch" style="background:#${c.color.toString(16).padStart(6, '0')}"></span>
-        <b>${c.name} ${c.grassImmune ? '🌿' : ''}</b>
-        <span>⚡ ${bar(c.engineMul, 0.9, 1.3)} &nbsp; 🛞 ${bar(c.gripMul, 0.8, 1.2)}</span>
-      </button>`).join('');
+  /** Garasi: mobil tampil 3D di ruang pamer, panel ini hanya kendali & spesifikasinya. */
+  showGarage(viewId = progress.car) {
+    this.cb.onBackdrop('garage');
+    this.cb.onPreviewCar(viewId);
+    const index = CARS.findIndex((c) => c.id === viewId);
+    const car = CARS[index];
+    const paint = paintOf(car.id);
+    const inUse = progress.car === car.id;
     this.show(`
-      <h2>${t('pick_car')}</h2>
-      <div class="cards">${cards}</div>
+      <h2>${t('garage')}</h2>
+      <div class="carousel">
+        <button class="mbtn" data-act="prev" aria-label="prev">‹</button>
+        <b>${car.name}<small>${index + 1}/${CARS.length}</small></b>
+        <button class="mbtn" data-act="next" aria-label="next">›</button>
+      </div>
+      ${specBar(t('spec_power'), car.engineMul, 0.75, 1.3)}
+      ${specBar(t('spec_grip'), car.gripMul, 0.65, 1.2)}
+      ${specBar(t('spec_offroad'), car.grassImmune ? 1 : 0.25, 0, 1)}
+      <h3>${t('paint')}</h3>
+      <div class="paints">${PAINT_SWATCHES.map((c) => {
+        const hex = `#${c.toString(16).padStart(6, '0')}`;
+        return `<button data-paint="${c}" class="${c === paint ? 'on' : ''}" style="background:${hex}" aria-label="${hex}"></button>`;
+      }).join('')}</div>
+      <button class="mbtn ${inUse ? '' : 'primary'}" data-act="use">${inUse ? `✔ ${t('in_use')}` : t('drive_this')}</button>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
-    `);
-    this.el.querySelectorAll<HTMLElement>('[data-car]').forEach((b) =>
+    `, 'garage');
+    this.el.querySelectorAll<HTMLElement>('[data-paint]').forEach((b) =>
       b.addEventListener('click', () => {
-        progress.car = b.dataset.car!;
-        saveProgress();
-        this.showGarage();
+        choosePaint(car.id, Number(b.dataset.paint));
+        this.showGarage(car.id);
       })
     );
-    this.bind({ back: () => this.showMain() });
+    const step = (d: number) => this.showGarage(CARS[(index + d + CARS.length) % CARS.length].id);
+    this.bind({
+      prev: () => step(-1),
+      next: () => step(1),
+      use: () => {
+        progress.car = car.id;
+        saveProgress();
+        this.showGarage(car.id);
+      },
+      back: () => this.showMain(),
+    });
   }
 
   showCareer() {
@@ -371,7 +410,7 @@ export class Menu {
         <div style="opacity:.8">${t('rush_best')}: ${d.rushBest ?? 0}</div>`;
     } else if (d.mode === 'race' && d.standings) {
       body = `<table class="lb">${d.standings.map((s, i) =>
-        `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${s.finished ? t('finish') : t('dnf')}</td></tr>`).join('')}</table>`;
+        `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${gapLabel(s.gap, i)}</td></tr>`).join('')}</table>`;
       if (d.playerWon) body = `<div class="winbadge">🏆 ${t('finish')}</div>` + body;
     } else {
       const best = Math.min(...d.lapTimes);
@@ -420,12 +459,35 @@ export class Menu {
   }
 }
 
-function fmtShort(ms: number): string {
-  return (ms / 1000).toFixed(1) + 's';
+/** Pemenang: waktu total. Lainnya: selisih ke pemenang. */
+function gapLabel(gap: Standing['gap'], place: number): string {
+  if (gap.laps > 0) return `+${gap.laps} ${t('lap')}`;
+  return place === 0 ? formatTime(gap.ms) : `+${(gap.ms / 1000).toFixed(1)}s`;
 }
 
-function bar(v: number, min: number, max: number): string {
-  const frac = Math.max(0, Math.min(1, (v - min) / (max - min)));
-  const full = Math.round(frac * 5);
-  return '▮'.repeat(full) + '▯'.repeat(5 - full);
+function modeRow(act: string, title: string, desc: string): string {
+  return `<button class="mode" data-act="${act}"><b>${title}</b><span>${desc}</span></button>`;
+}
+
+/** Denah sirkuit sebagai SVG kecil, digambar dari titik lintasan aslinya. */
+function trackOutline(def: (typeof TRACKS)[number]): string {
+  const pts = trackDataOf(def).samples.filter((_, i) => i % 6 === 0);
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  const [minX, minZ] = [Math.min(...xs), Math.min(...zs)];
+  const pad = 16;
+  const w = Math.max(...xs) - minX + pad * 2;
+  const h = Math.max(...zs) - minZ + pad * 2;
+  const at = (p: { x: number; z: number }) => `${(p.x - minX + pad).toFixed(0)} ${(p.z - minZ + pad).toFixed(0)}`;
+  return `<svg class="outline" viewBox="0 0 ${w.toFixed(0)} ${h.toFixed(0)}" aria-hidden="true">
+    <path d="M${pts.map(at).join('L')}Z"/><circle cx="${at(pts[0]).split(' ')[0]}" cy="${at(pts[0]).split(' ')[1]}" r="9"/></svg>`;
+}
+
+function specBar(label: string, value: number, min: number, max: number): string {
+  const pct = Math.round(Math.max(0.06, Math.min(1, (value - min) / (max - min))) * 100);
+  return `<div class="spec"><span>${label}</span><i><u style="width:${pct}%"></u></i></div>`;
+}
+
+function fmtShort(ms: number): string {
+  return (ms / 1000).toFixed(1) + 's';
 }

@@ -24,6 +24,10 @@ export class TrackData {
   lapLength = 0;
   def: TrackDef;
   grandstandPos = new THREE.Vector3(9999, 0, 9999); // untuk trigger sorak (jauh = tidak ada tribun)
+  /** Titik duduk penonton di tribun (diisi saat tribun dibangun). */
+  standSeats: { pos: THREE.Vector3; yaw: number }[] = [];
+  /** Lingkaran yang sudah dipakai bangunan; vegetasi, kota & penonton menghindarinya. */
+  occupied: { x: number; z: number; r: number }[] = [];
 
   constructor(def: TrackDef) {
     this.def = def;
@@ -65,6 +69,10 @@ export class TrackData {
   distToCenter(pos: THREE.Vector3): number {
     const s = this.samples[this.nearestIndex(pos)];
     return Math.hypot(pos.x - s.x, pos.z - s.z);
+  }
+
+  isOccupied(x: number, z: number, margin = 0): boolean {
+    return this.occupied.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + margin);
   }
 
   /** Kemajuan sepanjang lintasan, 0..1 (garis finish di 0) */
