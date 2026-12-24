@@ -3,11 +3,11 @@ import type { Car } from '../entities/Car';
 import { TRACK_SAMPLES as N, type TrackData } from '../world/TrackData';
 import { leftAt, pointBeside } from '../world/ribbon';
 
-type ShotKind = 'trackside' | 'dolly' | 'heli' | 'front';
+type ShotKind = 'trackside' | 'dolly' | 'heli' | 'front' | 'orbit';
 
 /** Urutan sengaja diselang-seling: gambar statis di antara gambar yang ikut bergerak. */
 const RUNDOWN: ShotKind[] = ['trackside', 'dolly', 'trackside', 'heli', 'trackside', 'front'];
-const SHOT_SECONDS: Record<ShotKind, number> = { trackside: 7, dolly: 4.5, heli: 5.5, front: 3.8 };
+const SHOT_SECONDS: Record<ShotKind, number> = { trackside: 7, dolly: 4.5, heli: 5.5, front: 3.8, orbit: Infinity };
 const PASSED_SAMPLES = 16;
 
 /** Sutradara siaran TV: berganti kamera pinggir trek, dolly, helikopter, dan moncong mobil. */
@@ -20,11 +20,16 @@ export class TvDirector {
   private readonly anchorPos = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
   private cut = true;
+  /** Mobil berhenti di tengah kejadian: kamera mengitarinya, tidak berganti gambar. */
+  private circling = false;
+  private angle = 0;
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
   /** Mulai siaran baru: potong langsung ke gambar pertama. */
-  reset(): void {
+  reset(circling = false): void {
+    this.circling = circling;
+    this.angle = Math.random() * Math.PI * 2;
     this.left = 0;
     this.index = Math.floor(Math.random() * RUNDOWN.length);
   }
@@ -32,6 +37,7 @@ export class TvDirector {
   update(dt: number, car: Car, track: TrackData): void {
     const at = track.nearestIndex(car.group.position);
     this.left -= dt;
+    this.angle += dt * 0.22;
     const passed = this.kind === 'trackside' && ((at - this.anchor + N * 1.5) % N) - N / 2 > PASSED_SAMPLES;
     if (this.left <= 0 || passed) this.nextShot(at, car, track);
 
@@ -49,7 +55,7 @@ export class TvDirector {
   }
 
   private nextShot(at: number, car: Car, track: TrackData): void {
-    this.kind = RUNDOWN[this.index++ % RUNDOWN.length];
+    this.kind = this.circling ? 'orbit' : RUNDOWN[this.index++ % RUNDOWN.length];
     this.left = SHOT_SECONDS[this.kind];
     this.side = Math.random() < 0.5 ? 1 : -1;
     this.cut = true;
@@ -80,6 +86,8 @@ export class TvDirector {
       }
       case 'heli':
         return { pos: pos.clone().addScaledVector(fwd, -13).add(new THREE.Vector3(this.side * 7, 11, 0)), fov: 40, follow: 2.6 };
+      case 'orbit':
+        return { pos: pos.clone().add(new THREE.Vector3(Math.sin(this.angle) * 9.5, 5.2, Math.cos(this.angle) * 9.5)), fov: 50, follow: 20 };
       case 'front':
         return { pos: pos.clone().addScaledVector(fwd, 6.4).setY(1.05), fov: 44, follow: 14 };
     }

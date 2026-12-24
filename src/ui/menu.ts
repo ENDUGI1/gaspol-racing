@@ -1,8 +1,8 @@
 import { baseTrackId, findTrack, reverseTrack, TRACKS } from '../world/tracks';
 import { trackDataOf } from '../world/TrackData';
 import { medalTargets } from '../data/medals';
-import { CARS } from '../entities/carPresets';
-import { formatTime, escapeHtml } from '../core/format';
+import { CARS, findCar } from '../entities/carPresets';
+import { formatClock, formatRupiah, formatTime, escapeHtml } from '../core/format';
 import { t } from '../core/i18n';
 import { PAINT_SWATCHES } from '../entities/carPaint';
 import { choosePaint, paintOf } from '../data/garage';
@@ -16,7 +16,7 @@ import { BOT_NAMES } from '../core/constants';
 import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
 import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
-import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing } from '../game/types';
+import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing, Ticket } from '../game/types';
 import { icon, medalIcon, type IconName } from './icons';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
@@ -84,6 +84,7 @@ export class Menu {
       <nav class="modes">
         ${modeRow('race', t('play_race'), t('desc_race'))}
         ${modeRow('championship', t('play_championship'), t('desc_championship'))}
+        ${modeRow('chase', t('play_chase'), t('desc_chase'))}
         ${modeRow('trial', t('play_timetrial'), t('desc_trial'))}
         ${modeRow('drift', t('play_drift'), t('desc_drift'))}
         ${modeRow('rush', t('play_rush'), t('desc_rush'))}
@@ -110,6 +111,7 @@ export class Menu {
       championship: () => this.showSeason(),
       drift: () => this.showTracks('drift'),
       rush: () => this.showTracks('rush'),
+      chase: () => this.showTracks('chase'),
       daily: () => this.cb.onStart(daily.def.id, progress.car, 'trial'),
       custom: () => { if (this.linkedTrack) this.cb.onPlayCustom(this.linkedTrack); },
       garage: () => this.showGarage(),
@@ -135,6 +137,8 @@ export class Menu {
         ? `<span>${t('drift_best')}: ${tp.bestDrift ? tp.bestDrift.toLocaleString('id') : t('no_record')}</span>`
         : mode === 'rush'
         ? `<span>${t('rush_best')}: ${tp.bestRush ?? t('no_record')}</span>`
+        : mode === 'chase'
+        ? `<span>${t('chase_best')}: ${tp.bestFine ? formatRupiah(tp.bestFine) : t('no_record')}</span>`
         : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? medalIcon(tp.medal) : ''}</span>
            <span class="targets">${(['gold', 'silver', 'bronze'] as const).map((m) => `<span>${medalIcon(m)} ${fmtShort(targets[m])}</span>`).join('')}</span>`;
       return `
@@ -491,7 +495,7 @@ export class Menu {
     const def = findTrack(d.trackId);
     const { headline, body } = resultView(d);
     this.show(`
-      <div class="verdict painted">${headline}<small>${def.name}</small></div>
+      <div class="verdict painted ${headline.length > 8 ? 'long' : ''}">${headline}<small>${def.name}</small></div>
       ${d.newRecord ? `<div class="bigmedal">${icon('star')}${t('new_record')}</div>` : ''}
       ${d.medal ? `<div class="bigmedal">${medalIcon(d.medal)}${t(`medal_${d.medal}`)}</div>` : ''}
       ${body}
@@ -577,6 +581,9 @@ function resultView(d: ResultData): { headline: string; body: string } {
   if (d.mode === 'rush') {
     return { headline: `${d.rushGates ?? 0} ${t('rush_gates')}`, body: resultTable([[t('rush_best'), String(d.rushBest ?? 0)]]) };
   }
+  if (d.ticket) {
+    return { headline: t(d.ticket.escaped ? 'chase_escaped' : 'chase_caught'), body: ticketSlip(d.ticket, findTrack(d.trackId).name) };
+  }
   if (d.mode === 'race' && d.standings) {
     const place = d.standings.findIndex((s) => s.you) + 1;
     return {
@@ -594,6 +601,27 @@ function resultView(d: ResultData): { headline: string; body: string } {
         + `<td>${delta === 0 ? icon('star') : `+${(delta / 1000).toFixed(3)}`}</td></tr>`;
     }).join('')}</table>`,
   };
+}
+
+/** Surat tilang: rincian pelanggaran selama kabur, dicap sesuai nasib pemain. */
+function ticketSlip(ticket: Ticket, place: string): string {
+  const car = findCar(progress.car);
+  const times = (count: number) => (count > 1 ? ` (${count}x)` : '');
+  return `
+    <div class="tilang">
+      <h3>${t('ticket_title')}</h3>
+      <dl>
+        <dt>${t('ticket_car')}</dt><dd>${car.name}, ${car.plate ?? ''}</dd>
+        <dt>${t('ticket_place')}</dt><dd>${place}</dd>
+        <dt>${t('ticket_time')}</dt><dd>${t('ticket_time_value', { time: formatClock(ticket.seconds), n: String(ticket.level) })}</dd>
+      </dl>
+      <table>
+        ${ticket.lines.map((l) => `<tr><td>${t(`fine_${l.violation}`)}${times(l.count)}</td><td>${formatRupiah(l.amount)}</td></tr>`).join('')}
+        <tr class="total"><td>${t('ticket_total')}</td><td>${formatRupiah(ticket.total)}</td></tr>
+      </table>
+      <div class="stamp ${ticket.escaped ? 'free' : ''}">${t(ticket.escaped ? 'ticket_stamp_free' : 'ticket_stamp_caught')}</div>
+    </div>
+    ${ticket.best > ticket.total ? resultTable([[t('chase_best'), formatRupiah(ticket.best)]]) : ''}`;
 }
 
 function resultTable(rows: [string, string][]): string {

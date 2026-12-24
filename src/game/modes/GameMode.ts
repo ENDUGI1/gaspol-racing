@@ -14,6 +14,8 @@ export interface ModeHost {
   readonly audio: GameAudio;
   /** Akhiri balapan: tampilkan banner, lalu layar hasil setelah jeda. */
   finish(banner: string, result: ResultData, delayMs: number): void;
+  /** Dunia melambat sekejap untuk momen penting. */
+  slowMotion(seconds: number): void;
   /** Mulai sesi baru (mis. kualifikasi selesai -> balapan utama). */
   restart(request: RaceRequest, delayMs: number): void;
 }
@@ -42,6 +44,8 @@ export interface GameMode {
   onLapComplete(ms: number): void;
   /** Dipanggil tiap frame selama balapan berlangsung. */
   update(tm: Telemetry): void;
+  /** Tiap frame selama dunia bergerak, termasuk saat hitung mundur dan setelah finis. */
+  afterFrame(dt: number): void;
   /** Teks status besar di tengah atas HUD (posisi, skor, timer). */
   hudStatus(now: number): HudStatus | null;
   extraMapDots(): MapDot[];
@@ -64,6 +68,7 @@ export abstract class BaseMode implements GameMode {
   onLapStart(_now: number): void {}
   onLapComplete(_ms: number): void {}
   update(_tm: Telemetry): void {}
+  afterFrame(_dt: number): void {}
   hudStatus(_now: number): HudStatus | null { return null; }
   extraMapDots(): MapDot[] { return []; }
   liveStandings(): TowerRow[] { return []; }

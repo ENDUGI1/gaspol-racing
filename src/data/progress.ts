@@ -53,6 +53,8 @@ export interface TrackProgress {
   played?: boolean;
   bestDrift?: number;
   bestRush?: number;
+  /** Denda terbesar (Rp) di mode kabur dari patroli. */
+  bestFine?: number;
 }
 export interface Progress {
   car: string;

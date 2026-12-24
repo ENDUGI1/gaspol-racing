@@ -56,6 +56,9 @@ export const BOT_PRESETS: CarPreset[] = [
   { id: 'bot-badak', name: 'Badak V8', body: 'badak', color: 0x6b2fb8, accent: 0xf4f1e8, livery: { number: '99', tag: 'BADAK' }, engineMul: 1, gripMul: 1 },
 ];
 
+/** Patroli di mode kejar-kejaran: tenaganya berlebih, kecepatannya diatur AI menurut level siaga. */
+export const PATROL_PRESET: CarPreset = { ...BOT_PRESETS[0], id: 'patroli-kejar', engineMul: 1.4, gripMul: 1.1, speedMul: 1.35 };
+
 export function findCar(id: string): CarPreset {
   return CARS.find((c) => c.id === id) ?? CARS[0];
 }

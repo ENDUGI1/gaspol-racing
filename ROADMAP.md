@@ -200,4 +200,16 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 ---
 
-**Status:** v0.9 ✅. Riwayat sebelumnya ada di log git.
+## 🚨 v1.0 — Kabur dari Patroli
+
+- [x] **Mode kejar-kejaran** — 5 level siaga selama 2,5 menit; patroli bertambah dari 1 ke 3 unit, makin cepat dan makin sering menyeruduk
+- [x] **AI pemburu** (`entities/Patrol.ts`) — membidik posisi buronan ke depan, ikut putar balik, mengepung dari jalur berbeda, mundur kalau terjepit
+- [x] **Blokade jalan** — mobil melintang + palang belang yang terpental, selalu ada satu celah; hanya di ruas yang terlihat dari jauh
+- [x] **Patroli bisa mogok** karena benturan (gerak lambat + bonus), lalu diganti unit baru
+- [x] **Skor = denda rupiah**, dirinci di surat tilang bercap saat selesai; rekor per sirkuit
+- [x] **Sirene** — suara meraung/menyalak menurut jarak, kilat di atap, aspal, dan tepi layar
+- [ ] Kandidat berikutnya: start bergulir, elevasi lintasan, AI lebih sabar menyalip di tikungan basah lap pertama
+
+---
+
+**Status:** v1.0 ✅. Riwayat sebelumnya ada di log git.

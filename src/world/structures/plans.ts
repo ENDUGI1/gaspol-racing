@@ -209,3 +209,21 @@ export function trafficCone(): THREE.BufferGeometry[] {
   plan.add(WHITE, cone(0.142, 0.108, -0.06, 0.16)).add(WHITE, cone(0.098, 0.074, 0.14, 0.11));
   return plan.layers.get('solid')!;
 }
+
+/** Palang belang merah-putih di atas kaki segitiga, lampu kuning di kedua ujung. Titik nol di tengah tinggi. */
+export function barricade(): Blueprint {
+  const plan = new Blueprint();
+  const stripes = 6;
+  const step = 1.9 / stripes;
+  for (const y of [0.3, -0.04]) {
+    for (let i = 0; i < stripes; i++) {
+      plan.box(i % 2 ? WHITE : RED, [step, 0.24, 0.05], [-0.95 + step * (i + 0.5), y, 0]);
+    }
+  }
+  for (const x of [-0.72, 0.72]) {
+    plan.rod(STEEL, [x, 0.44, 0], [x, -0.5, 0.26], 0.03).rod(STEEL, [x, 0.44, 0], [x, -0.5, -0.26], 0.03);
+    plan.box(DARK, [0.12, 0.05, 0.12], [x, 0.46, 0]);
+    plan.add(YELLOW, new THREE.SphereGeometry(0.085, 10, 8).translate(x, 0.55, 0), 'glow');
+  }
+  return plan;
+}

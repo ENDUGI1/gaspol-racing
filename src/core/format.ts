@@ -14,6 +14,16 @@ export function formatShort(ms: number): string {
   return `${Math.floor(s / 60)}:${pad(s % 60)}.${pad(Math.floor(ms % 1000), 3)}`;
 }
 
+/** 1250000 -> "Rp 1.250.000" */
+export function formatRupiah(amount: number): string {
+  return `Rp ${amount.toLocaleString('id-ID')}`;
+}
+
+/** 83 -> "1:23" */
+export function formatClock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${pad(Math.floor(seconds % 60))}`;
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

@@ -14,6 +14,8 @@ export const ACHIEVEMENTS: { id: string; icon: IconName }[] = [
   { id: 'nitro_10', icon: 'nitro' },
   { id: 'rain_win', icon: 'rain' },
   { id: 'champion', icon: 'crown' },
+  { id: 'escape', icon: 'siren' },
+  { id: 'takedown', icon: 'wrench' },
 ];
 
 let achievementListener: ((text: string, icon: IconName) => void) | null = null;

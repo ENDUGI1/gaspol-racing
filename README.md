@@ -4,6 +4,10 @@
 
 ![Start di GP Nusantara](docs/gp-start.jpg)
 
+| Kabur dari patroli | Blokade jalan | Surat tilang di akhir |
+|---|---|---|
+| ![Dikejar patroli](docs/kejar-patroli.jpg) | ![Blokade di Neon Malam](docs/blokade.jpg) | ![Surat tilang](docs/surat-tilang.jpg) |
+
 | Garasi 3D | Kokpit | Time trial lawan ghost |
 |---|---|---|
 | ![Garasi](docs/garasi.jpg) | ![Kokpit](docs/kokpit.jpg) | ![Pantai Sunset](docs/pantai.jpg) |
@@ -17,6 +21,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 ## Fitur
 
 - 🏎️ **Handling arcade yang berkarakter**: ketuk rem tangan untuk masuk drift, tahan sudutnya dengan gas dan setir, lepas untuk dorongan ekstra. Girboks 6 percepatan, bodi limbung mengikuti beban, di atas fisika raycast vehicle Rapier
+- 🚨 **Kabur dari Patroli**: bertahan 5 level siaga dari regu patroli yang mengejar, mengepung, dan memasang blokade. Skornya denda, hasilnya selembar surat tilang
 - 🚙 **Semua model dibuat sendiri lewat kode**: 5 mobil pemain, 3 mobil lawan (Patroli, Angkot 07, Badak V8), tribun, pit, warung kopi, billboard, umbul-umbul. Nol unduhan model 3D
 - 🎨 **Identitas visual spanduk warung**: huruf lukis, waktu lap di pelat nomor, tiket tantangan harian, ikon gambar sendiri
 - 🗺️ **4 dunia berbeda**: taman GP Nusantara, pulau Pantai Sunset (laut, palem, ramp lompatan), Pegunungan Hujan (aspal basah, kabut, pinus), dan kota **Neon Malam** (gedung menyala, papan LED)
@@ -33,7 +38,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🎖 **Karir Rookie → Pro → Legend** — 9 tantangan berjenjang; kelima mobil (termasuk Hyper F1 & Rajawali 4x4 offroad) terbuka sejak awal
 - 🚦 **Start lampu ala F1** — lima lampu merah menyala lalu padam serentak, plus lampu rem mobil yang benar-benar menyala
 - 🏁 **Time Trial** lawan ghost sendiri atau **unduh ghost juara dunia** dari leaderboard
-- 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 10 achievements
+- 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 12 achievements
 - 🔥 **Nitro** dari drift, asap ban, bekas ban, bodi penyok saat tabrakan, sorak penonton
 - 🔧 **Track editor** — gambar sirkuitmu sendiri, bagikan via link
 - 📷 **Foto mode** — kamera bebas + unduh screenshot

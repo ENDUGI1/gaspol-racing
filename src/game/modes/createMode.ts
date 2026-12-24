@@ -6,6 +6,7 @@ import { ChampionshipMode } from './ChampionshipMode';
 import { QualifyingMode } from './QualifyingMode';
 import { DriftMode } from './DriftMode';
 import { RushMode } from './RushMode';
+import { ChaseMode } from './ChaseMode';
 
 /** Satu-satunya tempat yang memetakan permintaan -> kelas mode. */
 export function createMode(host: ModeHost, request: RaceRequest): GameMode {
@@ -16,5 +17,6 @@ export function createMode(host: ModeHost, request: RaceRequest): GameMode {
       return request.opts?.quali ? new QualifyingMode(host, request) : new RaceVsAiMode(host, request);
     case 'drift': return new DriftMode(host, request);
     case 'rush': return new RushMode(host, request);
+    case 'chase': return new ChaseMode(host, request);
   }
 }

@@ -49,6 +49,13 @@ export class VehicleFx {
     for (let i = 0; i < 10 + intensity * 26; i++) this.sparks.emit(at, base, 9, 1.4);
   }
 
+  /** Asap dari kap mesin mobil yang mogok. */
+  engineSmoke(car: Car, dt: number): void {
+    if (Math.random() > dt * 22) return;
+    const hood = car.group.position.clone().addScaledVector(car.forwardDir(), 1.3).setY(0.75);
+    this.smoke.emit(hood, new THREE.Vector3(0, 2.1, 0), 0.9);
+  }
+
   update(dt: number, player: Car, state: FxState, rivals: Car[], cameraPos: THREE.Vector3): void {
     const v = player.body.linvel();
     const velocity = new THREE.Vector3(v.x, 0, v.z);

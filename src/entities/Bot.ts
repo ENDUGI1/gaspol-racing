@@ -36,8 +36,9 @@ const LANE_HOLD_S = 1.6;        // tahan jalur salip supaya tidak zig-zag
  * Batas kecepatan di titik lintasan `i`: kecepatan aman tiap tikungan di depan
  * (v = √(grip·R)) ditambah jarak pengereman yang tersedia sampai ke sana.
  * Hasilnya: gas penuh di lurusan, rem tepat waktu sebelum tikungan.
+ * @param direction -1 = melaju melawan arah lintasan
  */
-function speedLimitAt(track: TrackData, i: number, skill: BotSkill): number {
+export function speedLimitAt(track: TrackData, i: number, skill: BotSkill, direction: 1 | -1 = 1): number {
   const n = track.samples.length;
   const spacing = track.lapLength / n;
   // Aspal basah: cengkeraman menikung & rem turun bersama-sama
@@ -45,7 +46,7 @@ function speedLimitAt(track: TrackData, i: number, skill: BotSkill): number {
   const decel = BRAKE_DECEL * track.grip;
   let limit = skill.topSpeed;
   for (let k = 0; k < PROFILE_HORIZON; k += 2) {
-    const angle = Math.abs(track.curvatureAt((i + k) % n));
+    const angle = Math.abs(track.curvatureAt((i + k * direction + n) % n));
     if (angle < 1e-3) continue;
     const radius = (CURVATURE_SPAN * spacing) / angle;
     const cornerSpeed = Math.sqrt(grip * radius);

@@ -1,8 +1,9 @@
 import type { GhostData } from '../data/progress';
 import type { TrackDef } from '../world/tracks';
 import type { WeatherPlan } from '../world/weather';
+import type { FineLine } from './modes/FineBook';
 
-export type RaceMode = 'trial' | 'race' | 'drift' | 'rush';
+export type RaceMode = 'trial' | 'race' | 'drift' | 'rush' | 'chase';
 export type Difficulty = 'easy' | 'med' | 'hard';
 
 export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean; weather?: WeatherPlan }
@@ -34,6 +35,16 @@ export interface Standing {
   gap: { ms: number; laps: number };
 }
 
+/** Isi surat tilang di akhir kejar-kejaran. */
+export interface Ticket {
+  escaped: boolean;
+  level: number;
+  seconds: number;
+  lines: FineLine[];
+  total: number;
+  best: number;
+}
+
 export interface ResultData {
   mode: RaceMode;
   trackId: string;
@@ -48,4 +59,5 @@ export interface ResultData {
   driftBest?: number;
   rushGates?: number;
   rushBest?: number;
+  ticket?: Ticket;
 }

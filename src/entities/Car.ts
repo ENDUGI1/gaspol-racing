@@ -374,6 +374,19 @@ export class Car {
 
   // ---------- Reposisi ----------
 
+  /** Mobil nonaktif tidak terlihat dan tidak ikut fisika (mis. patroli cadangan). */
+  setActive(on: boolean): void {
+    this.body.setEnabled(on);
+    this.group.visible = on;
+  }
+
+  /** Langsung melaju ke depan; dipakai setelah placeAt supaya tidak mulai dari diam. */
+  launch(speed: number): void {
+    const f = this.forwardDir();
+    this.body.setLinvel({ x: f.x * speed, y: 0, z: f.z * speed }, true);
+    this.lastVel.set(f.x * speed, 0, f.z * speed);
+  }
+
   /** Kembalikan mobil ke titik lintasan terdekat, menghadap arah lintasan. */
   reset(): void {
     const idx = this.track.nearestIndex(this.group.position);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SectorSplit } from '../game/systems/SectorTimer';
 import type { LapTimer } from '../world/LapTimer';
-import { formatTime } from '../core/format';
+import { formatClock, formatTime } from '../core/format';
 import { useDisplayFont, useTextFont } from '../core/fonts';
 import { t } from '../core/i18n';
 import { icon, type IconName } from './icons';
@@ -13,7 +13,26 @@ export interface MapDot { pos: THREE.Vector3; color: string }
 export interface TowerRow { id: string; name: string; color: string; you: boolean; gap: string }
 
 /** Angka besar di tengah atas (posisi, skor, sisa waktu) + keterangan kecilnya. */
-export interface HudStatus { main: string; side?: string }
+export interface HudStatus { main: string; side?: string; pursuit?: PursuitGauge }
+
+/** Keadaan kejar-kejaran dengan patroli. */
+export interface PursuitGauge {
+  level: number;
+  levels: number;
+  secondsLeft: number;
+  /** 0..1; penuh = tertangkap. */
+  cornered: number;
+  /** 0..1 seberapa dekat patroli: menyalakan pinggir layar. */
+  closeness: number;
+  /** Patroli di belakang, di luar pandangan kamera. */
+  chasers: Chaser[];
+}
+
+export interface Chaser {
+  /** -1 = jauh di kiri .. 1 = jauh di kanan pemain. */
+  side: number;
+  metres: number;
+}
 
 /** Semua yang ditampilkan HUD dalam satu frame. */
 export interface HudFrame {
@@ -41,6 +60,8 @@ const SPEEDO = { w: 290, h: 132 };
 const MAP_SIZE = 150;
 const TOWER_ROW_PX = 29;
 const REV_SEGMENTS = 22;
+/** Jarak (m) saat kilat patroli di belakang mulai terlihat di tepi bawah layar. */
+const CHASER_RANGE_M = 45;
 const INK = '#1a1640';
 const CLOTH = '#fff6e0';
 const YELLOW = '#ffc21a';
@@ -55,6 +76,12 @@ export class Hud {
   private driftBar = this.driftEl.querySelector<HTMLElement>('u')!;
   private timesEl = document.getElementById('times')!;
   private posEl = document.getElementById('position')!;
+  private chaseEl = document.getElementById('chase')!;
+  private chaseLamps = [...this.chaseEl.querySelectorAll<HTMLElement>('p > i')];
+  private corneredLabel = this.chaseEl.querySelector<HTMLElement>('b')!;
+  private corneredBar = this.chaseEl.querySelector<HTMLElement>('s')!;
+  private chaserEls = [...document.querySelectorAll<HTMLElement>('#chasers > i')];
+  private heatEl = document.getElementById('heat')!;
   private wrongEl = document.getElementById('wrongway')!;
   private toastEl = document.getElementById('toast')!;
   private towerEl = document.getElementById('tower')!;
@@ -96,10 +123,13 @@ export class Hud {
   }
 
   update(f: HudFrame) {
-    this.updateLaps(f.lap, f.totalLaps);
+    const pursuit = f.status?.pursuit;
+    if (pursuit) this.updatePursuit(pursuit);
+    else this.updateLaps(f.lap, f.totalLaps);
     this.updateStatus(f.status);
-    this.wrongEl.style.display = f.lap.wrongWay ? 'block' : 'none';
-    if (f.lap.wrongWay) this.wrongEl.textContent = t('wrong_way');
+    const wrongWay = f.lap.wrongWay && !pursuit; // saat kabur, melawan arah itu pilihan
+    this.wrongEl.style.display = wrongWay ? 'block' : 'none';
+    if (wrongWay) this.wrongEl.textContent = t('wrong_way');
     this.updateTower(f.standings);
     this.updateSectors(f.sectors);
     this.updateDrift(f);
@@ -122,6 +152,30 @@ export class Hud {
     this.lastTimes = times;
     const row = (key: string, ms: number | null) => `<span>${t(key)}</span><b>${ms === null ? '-' : formatTime(ms)}</b>`;
     this.timesEl.innerHTML = row('last_lap', lap.last) + row('best_lap', lap.best);
+  }
+
+  /** Pelat nomor memuat sisa waktu; lampu sirene = level siaga; batang merah = hampir tertangkap. */
+  private updatePursuit({ level, levels, secondsLeft, cornered, closeness, chasers }: PursuitGauge) {
+    setText(this.lapTimeEl, formatClock(Math.ceil(secondsLeft)));
+    setText(this.lapsEl, t('chase_hold_on'));
+    this.lastLapLabel = '';
+    this.lastTimes = '';
+    this.chaseLamps.forEach((lamp, i) => {
+      lamp.hidden = i >= levels;
+      lamp.classList.toggle('on', i < level);
+    });
+    this.chaseEl.classList.toggle('cornered', cornered > 0.02);
+    setText(this.corneredLabel, t('chase_cornered'));
+    this.corneredBar.style.transform = `scaleX(${cornered.toFixed(3)})`;
+    this.heatEl.style.opacity = closeness.toFixed(2);
+    this.chaserEls.forEach((el, i) => {
+      const chaser = chasers[i];
+      const near = chaser ? Math.max(0, 1 - chaser.metres / CHASER_RANGE_M) : 0;
+      el.style.opacity = near > 0 ? (0.35 + 0.65 * near).toFixed(2) : '0';
+      if (near === 0) return;
+      el.style.transform = `translateX(${(chaser.side * 22).toFixed(1)}vw) scale(${(0.6 + near * 0.8).toFixed(2)})`;
+      setText(el.firstElementChild as HTMLElement, chaser.metres < 25 ? `${Math.round(chaser.metres)} m` : '');
+    });
   }
 
   private updateStatus(status: HudStatus | null) {

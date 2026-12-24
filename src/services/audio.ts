@@ -216,6 +216,67 @@ export class GameAudio {
     this.oppGain!.gain.setTargetAtTime(vol, t, 0.1);
   }
 
+  private siren: { gain: GainNode; sweep: OscillatorNode } | null = null;
+
+  /** @param distance jarak (m) ke patroli terdekat; Infinity = tidak ada */
+  setSiren(distance: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (distance === Infinity) {
+      this.siren?.gain.gain.setTargetAtTime(0, t, 0.25);
+      return;
+    }
+    this.siren ??= this.buildSiren(this.ctx);
+    this.siren.sweep.frequency.setTargetAtTime(distance < 24 ? 3.1 : 0.42, t, 0.05);
+    this.siren.gain.gain.setTargetAtTime(0.008 + 0.042 * Math.max(0, 1 - distance / 95) ** 1.6, t, 0.12);
+  }
+
+  private buildSiren(ctx: AudioContext) {
+    const tone = ctx.createOscillator();
+    tone.type = 'square';
+    tone.frequency.value = 910;
+    const sweep = ctx.createOscillator();
+    sweep.type = 'triangle';
+    const depth = ctx.createGain();
+    depth.gain.value = 330;
+    sweep.connect(depth).connect(tone.frequency);
+    // Corong pengeras suara: nada tengah saja
+    const horn = ctx.createBiquadFilter();
+    horn.type = 'bandpass';
+    horn.frequency.value = 1150;
+    horn.Q.value = 0.8;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    tone.connect(horn).connect(gain).connect(this.sfxBus);
+    tone.start();
+    sweep.start();
+    return { gain, sweep };
+  }
+
+  /** Priiit! Peluit petugas: nada tinggi yang bergetar. */
+  whistle() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    for (const [at, length] of [[0, 0.16], [0.24, 0.75]] as const) {
+      const t = ctx.currentTime + at;
+      const tone = ctx.createOscillator();
+      tone.type = 'triangle';
+      tone.frequency.value = 2650;
+      const pea = ctx.createOscillator(); // biji peluit
+      pea.frequency.value = 38;
+      const wobble = ctx.createGain();
+      wobble.gain.value = 210;
+      pea.connect(wobble).connect(tone.frequency);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.11, t + 0.02);
+      gain.gain.setValueAtTime(0.11, t + length - 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      tone.connect(gain).connect(this.sfxBus);
+      for (const osc of [tone, pea]) { osc.start(t); osc.stop(t + length); }
+    }
+  }
+
   /** Intensitas decit ban 0..1 */
   setScreech(intensity: number) {
     if (!this.ctx) return;
@@ -261,6 +322,7 @@ export class GameAudio {
     this.screechGain.gain.setTargetAtTime(0, t, 0.07);
     this.rainGain.gain.setTargetAtTime(0, t, 0.07);
     this.oppGain?.gain.setTargetAtTime(0, t, 0.07);
+    this.siren?.gain.gain.setTargetAtTime(0, t, 0.07);
     this.setRush(0, false);
   }
 

@@ -48,6 +48,7 @@ const MAX_FRAME_DT = 0.05;
 const HITSTOP_MS = 70;         // jeda sesaat pada benturan keras: memberi "bobot"
 const HITSTOP_TIME_SCALE = 0.05;
 const HEAVY_CRASH = 0.7;
+const SLOW_MOTION_SCALE = 0.28;
 const FLIP_RESET_S = 2.5;
 
 /**
@@ -82,6 +83,7 @@ export class Game implements ModeHost {
   private clockOffset = 0;
   private timers: number[] = [];
   private hitstopLeft = 0;
+  private slowMotionLeft = 0;
   private blur = 0;
   /** Latar menu: balapan demo di sirkuit acak, ruang pamer garasi, atau podium juara. */
   private backdrop: MenuBackdrop | null = null;
@@ -146,10 +148,11 @@ export class Game implements ModeHost {
     this.state = 'finished';
     this.input.enabled = false;
     this.hud.showCenterText(banner);
-    this.session?.engageAutopilot();
+    const arrested = result.ticket !== undefined && !result.ticket.escaped;
+    if (!arrested) this.session?.engageAutopilot();
     this.session?.car.setFirstPerson(false);
     this.session?.setNameplatesVisible(false);
-    this.tv.reset();
+    this.tv.reset(arrested);
     if (result.playerWon) {
       this.session?.celebrate(Infinity);
       this.audio.fanfare();
@@ -159,6 +162,10 @@ export class Game implements ModeHost {
       this.hud.showCenterText('');
       this.menu.showResults(result);
     });
+  }
+
+  slowMotion(seconds: number): void {
+    if (!settings.reduceFx) this.slowMotionLeft = seconds;
   }
 
   restart(request: RaceRequest, delayMs: number): void {
@@ -211,6 +218,7 @@ export class Game implements ModeHost {
 
     document.body.classList.remove('broadcast');
     document.body.classList.add('racing');
+    document.body.classList.toggle('chase', request.mode === 'chase');
     this.menu.hide();
     this.input.enabled = false;
     this.state = 'countdown';
@@ -285,7 +293,7 @@ export class Game implements ModeHost {
     session.simulate(dt, IDLE_INPUT, true);
     this.updateBroadcast(dt, session);
     session.fx.update(dt, session.car, { drifting: false, onGrass: false, speedKmh: session.car.speedKmh() },
-      session.bots.map((b) => b.car), this.pipeline.camera.position);
+      session.rivals, this.pipeline.camera.position);
   }
 
   /** Kamera siaran TV: dipakai demo di menu dan setelah finis. */
@@ -410,13 +418,15 @@ export class Game implements ModeHost {
     }
 
     // Hitstop: hanya simulasi yang melambat; kamera, HUD & efek tetap pakai waktu nyata
-    const simDt = this.hitstopLeft > 0 ? dt * HITSTOP_TIME_SCALE : dt;
+    const simDt = dt * (this.hitstopLeft > 0 ? HITSTOP_TIME_SCALE : this.slowMotionLeft > 0 ? SLOW_MOTION_SCALE : 1);
     this.hitstopLeft = Math.max(0, this.hitstopLeft - dt);
+    this.slowMotionLeft = Math.max(0, this.slowMotionLeft - dt);
     session.simulate(simDt, () => this.input.get(), this.state !== 'countdown');
     const tm = readTelemetry(session, this.input.get(), dt, now);
     const racing = this.state === 'racing';
 
     if (racing) this.updateRace(session, mode, tm);
+    mode.afterFrame(simDt);
     this.updateFeedback(session, tm, racing);
     if (this.state === 'finished') {
       this.updateBroadcast(dt, session);
@@ -456,7 +466,7 @@ export class Game implements ModeHost {
   private updateFeedback(session: RaceSession, tm: Telemetry, racing: boolean): void {
     const car = session.car;
     this.audioDirector.update(session, tm, racing);
-    session.fx.update(tm.dt, car, tm, session.bots.map((b) => b.car), this.pipeline.camera.position);
+    session.fx.update(tm.dt, car, tm, session.rivals, this.pipeline.camera.position);
 
     this.playFeedback(car, tm);
   }

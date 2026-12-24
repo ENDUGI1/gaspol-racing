@@ -78,6 +78,33 @@ body.racing #hud { display: block; }
 #sectors .better { background: var(--pandan); color: #fff; }
 #sectors .slower { background: var(--kunyit); color: var(--nila); }
 
+/* Kabur dari patroli: lampu level siaga, batang tertangkap, dan kilat sirene di pinggir layar */
+#chase, #heat, #chasers { display: none; }
+body.chase #chase { display: block; top: 70px; left: 50%; transform: translateX(-50%); width: 250px; }
+body.chase #times { display: none; }
+#chase p { display: flex; justify-content: center; gap: 5px; }
+#chase i { width: 38px; height: 13px; border-radius: 3px; background: rgba(26,22,64,.75); }
+#chase i.on { background: var(--cabe); animation: strobe 1s steps(1) infinite; }
+#chase i.on:nth-child(even) { background: #2f62ff; animation-delay: -.5s; }
+@keyframes strobe { 50% { filter: brightness(.55); } }
+#chase div { margin-top: 9px; opacity: 0; transition: opacity .15s; }
+#chase.cornered div { opacity: 1; }
+#chase b { display: block; margin-bottom: 4px; text-align: center; font: italic 900 20px/1 var(--display); font-stretch: 118%; color: var(--kain); text-shadow: 0 0 5px var(--nila), 0 0 3px var(--nila); }
+#chase u { display: block; height: 14px; padding: 2.5px; background: var(--nila); border-radius: 6px; }
+#chase s { display: block; height: 100%; border-radius: 4px; background: var(--cabe); transform-origin: left; transform: scaleX(0); }
+body.chase #heat { display: block; inset: 0; opacity: 0; background: linear-gradient(90deg, rgba(232,53,42,.5), transparent 15% 85%, rgba(47,98,255,.5)); animation: heat 1s steps(1) infinite; }
+body.chase #chasers { display: block; left: 50%; bottom: 0; }
+#chasers i {
+  position: absolute; left: -130px; bottom: 0; width: 260px; height: 92px; transform-origin: 50% 100%; opacity: 0;
+  background: radial-gradient(32% 92% at 33% 100%, rgba(255,58,44,.95), transparent), radial-gradient(32% 92% at 67% 100%, rgba(40,92,255,.5), transparent);
+  animation: chaser .72s steps(1) infinite;
+}
+body.touch #chasers b { display: none; } /* tepi bawah milik tombol */
+body.chase #toast { top: 140px; }
+@keyframes chaser { 50% { background: radial-gradient(32% 92% at 33% 100%, rgba(255,58,44,.5), transparent), radial-gradient(32% 92% at 67% 100%, rgba(40,92,255,.95), transparent); } }
+#chasers b { position: absolute; inset: auto 0 6px; text-align: center; font: 800 15px/1 var(--body); color: #fff; text-shadow: 0 0 4px var(--nila), 0 0 4px var(--nila); }
+@keyframes heat { 50% { background: linear-gradient(90deg, rgba(47,98,255,.5), transparent 15% 85%, rgba(232,53,42,.5)); } }
+
 /* Papan klasemen: baris absolut, digeser JS lewat transform */
 #tower { top: 140px; left: calc(14px + var(--edge-l)); width: 190px; display: none; }
 #tower > div {
@@ -327,9 +354,28 @@ table.lb tr.good td { color: var(--pandan); font-weight: 700; }
 
 /* Hasil */
 .verdict { font-size: 64px; color: var(--kain); padding: .04em 0 .12em .04em; }
+.verdict.long { font-size: 50px; }
 .verdict small { display: block; font-size: .42em; color: var(--kunyit); margin-top: .2em; }
 .bigmedal { display: flex; align-items: center; gap: 12px; padding: 10px 16px 8px; background: var(--kain); border-radius: 6px; font-size: 17px; font-weight: 800; }
 .bigmedal .icon { font-size: 34px; }
+
+/* Surat tilang: lembar kertas bergaris, tepi bawah sobekan, cap miring menimpa totalnya */
+.tilang {
+  position: relative; padding: 14px 16px 22px; background: #ffe3e0; color: #2a1230; font-size: 15px; font-variant-numeric: tabular-nums;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+}
+.tilang h3 { margin: 0 0 8px; font: 900 21px/1.1 var(--display); color: inherit; }
+.tilang dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 14px; padding-bottom: 9px; border-bottom: 2px solid currentColor; font-size: 14px; }
+.tilang dd { font-weight: 700; }
+.tilang table { width: 100%; border-collapse: collapse; }
+.tilang td { padding: 6px 0 5px; border-bottom: 1px solid rgba(42,18,48,.2); } .tilang td + td { text-align: right; font-weight: 700; white-space: nowrap; }
+.tilang .total td { border: 0; padding-top: 10px; font: 900 22px/1.1 var(--display); }
+.tilang .stamp {
+  position: absolute; right: 14px; top: 58px; padding: 7px 13px 5px; border: 4px solid; border-radius: 7px; transform: rotate(-9deg);
+  font: 900 25px/1 var(--display); font-stretch: 112%; color: #c81e14; opacity: .86; animation: stamp .3s .45s cubic-bezier(.3,0,.6,1) backwards;
+}
+.tilang .stamp.free { color: #0b7a45; }
+@keyframes stamp { from { opacity: 0; transform: rotate(-3deg) scale(2.3); } }
 
 .editor-canvas { display: block; border-radius: 6px; background: #23402c; cursor: crosshair; touch-action: none; max-width: 100%; }
 .editor-warn { display: none; padding: 9px 12px 8px; background: var(--cabe); color: #fff; border-radius: 5px; font-size: 14px; font-weight: 600; }
@@ -354,6 +400,8 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
     .0398em -.023em var(--nila), .0425em -.0176em var(--nila), .0444em -.0119em var(--nila), .0456em -.006em var(--nila),
     .1em .1em 0 var(--cabe);
 }
+/* Laptop pendek: enam mode tetap muat tanpa menggulir */
+@media (min-height: 461px) and (max-height: 790px) { .mode { padding: 4px 12px 3px; } .mode b { font-size: 23px; } .mode span { font-size: 14px; } }
 /* Layar agak kotak: turunkan papan klasemen supaya tidak menutupi kaca spion */
 @media (max-aspect-ratio: 8/5) { body.cockpit #tower { top: 37vh; } }
 @media (max-height: 460px) {
@@ -361,6 +409,8 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   #times { top: 62px; width: 156px; padding: 2px 8px; font-size: 11.5px; }
   #tower { top: 106px; transform: scale(.82); transform-origin: left top; }
   #minimap { width: 104px; height: 104px; top: 62px; }
+  body.chase #chase { top: 50px; width: 200px; } #chase i { width: 30px; height: 10px; } #chase b { font-size: 16px; } body.chase #toast { top: 112px; } #chase u { height: 11px; }
+  .tilang { padding: 10px 14px 18px; font-size: 13.5px; } .tilang td { padding: 4px 0 3px; } .tilang .stamp { font-size: 19px; top: 44px; }
   #position { font-size: 34px; top: 10px; } #sectors { top: 50px; } #toast { top: 78px; }
   #overlay .start { padding-top: 34px; gap: 6px 24px; } #overlay .hint { font-size: 12.5px; line-height: 1.4; }
   #menu { --w: min(520px, 66vw); }
@@ -371,7 +421,7 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   .subnav { grid-template-columns: repeat(3, 1fr); } .subnav button { font-size: 13.5px; gap: 7px; padding: 8px 8px 7px; }
   .paints button { width: 34px; height: 34px; }
   #menu .credit { display: none; }
-  .verdict { font-size: 44px; }
+  .verdict { font-size: 44px; } .verdict.long { font-size: 38px; }
   #menu .view-garage { gap: 7px; } .view-garage h2, .view-garage h3, .view-garage .platno { display: none; }
   .view-garage .carousel .mbtn { min-height: 0; padding: 8px 14px; } .view-garage .spec { font-size: 13px; } .view-garage .spec i { height: 9px; }
   .view-garage .paints { flex-wrap: nowrap; gap: 6px; } .view-garage .paints button { width: 30px; height: 30px; flex: 0 1 30px; }
@@ -388,7 +438,8 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   .logo { font-size: 50px; }
   #menu .view-garage { max-height: 66vh; } .view-garage h2 { display: none; }
   .view-garage .spec { grid-template-columns: 108px 1fr; } .view-garage .paints button { width: 34px; height: 34px; }
-  #position { top: 270px; } #sectors { top: 322px; } #toast { top: 358px; }
+  body.chase #position { top: 72px; left: 14px; transform: none; font-size: 26px; } body.chase #chase { top: 108px; left: 14px; transform: none; width: 172px; } #chase i { width: 30px; } #chase b { font-size: 17px; white-space: nowrap; } body.chase #toast { top: 208px; }
+  body:not(.chase) #position { top: 270px; } #sectors { top: 322px; } #toast { top: 358px; }
   #overlay .start { grid-template-columns: 1fr; } #overlay .go { justify-self: start; }
   #overlay .title { font-size: 21vw; }
 }

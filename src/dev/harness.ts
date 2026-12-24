@@ -93,9 +93,10 @@ function bots(trackId: string, seconds = 45, weather = 'dry', difficulty = 'hard
   g.start({ trackId, carId: 'merah', mode: 'race', opts: { laps: 9, difficulty, quali: false, weather } });
   g.fastForward(3.6);
   const s = g.session!;
+  // Pemain juga dikemudikan AI: pengemudi uji yang tak pernah mengerem akan menabraki lawan dan merusak hasil ukur
+  (s as unknown as { engageAutopilot(): void }).engageAutopilot();
   const crashes: string[] = [];
   for (let k = 0; k < seconds * 20; k++) {
-    steer(75, false);
     g.fastForward(0.05);
     s.bots.forEach((b, i) => {
       const c = b.car.consumeCrash();
@@ -106,5 +107,31 @@ function bots(trackId: string, seconds = 45, weather = 'dry', difficulty = 'hard
   return `${trackId} ${weather} ${difficulty} | m/s ${mps.join(' ')} | ${crashes.join(', ') || 'tanpa tabrakan'}`;
 }
 
-(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race, bots, carSheet, planSheet };
+/** Ukur kejar-kejaran; targetKmh 0 = dikemudikan AI lawan. Hasil: berapa lama autopilot bertahan, denda, dan kejadian patroli. */
+function chase(trackId: string, targetKmh = 95, seconds = 160, drift = false, carId = 'merah'): string {
+  const g = game() as unknown as DebugGame & { mode: ChaseProbe };
+  g.start({ trackId, carId, mode: 'chase' });
+  g.fastForward(3.6);
+  if (targetKmh === 0) (g.session as unknown as { engageAutopilot(): void }).engageAutopilot();
+  const gaps: number[] = [];
+  let k = 0;
+  for (; k < seconds * 10 && (g.state as string) !== 'finished'; k++) {
+    if (targetKmh) steer(targetKmh, drift);
+    g.fastForward(0.1);
+    gaps.push(Math.min(200, g.mode.squad.nearest()));
+  }
+  steer(0, false);
+  const near = gaps.filter((d) => d < 15).length / gaps.length;
+  const status = g.mode.hudStatus();
+  const lines = g.mode.fines.lines.map((l) => `${l.violation}${l.count ? `x${l.count}` : ''} ${l.amount / 1000}k`).join(', ');
+  return `${trackId} ${targetKmh}km/h | ${(k / 10).toFixed(0)}s ${g.state} level ${status.pursuit.level} | dekat ${(near * 100).toFixed(0)}% | ${status.main} | ${lines}`;
+}
+
+interface ChaseProbe {
+  squad: { nearest(): number };
+  fines: { lines: { violation: string; amount: number; count: number }[] };
+  hudStatus(): { main: string; pursuit: { level: number } };
+}
+
+(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race, bots, chase, carSheet, planSheet };
 (window as unknown as Record<string, unknown>).__lab = runLab;

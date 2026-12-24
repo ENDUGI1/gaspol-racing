@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Car, type Surface } from '../entities/Car';
-import { BOT_PRESETS, type CarPreset } from '../entities/carPresets';
+import { BOT_PRESETS, PATROL_PRESET, type CarPreset } from '../entities/carPresets';
 import { Bot, BOT_SKILLS, type BotSkill } from '../entities/Bot';
+import { Patrol, type PursuitOrders } from '../entities/Patrol';
 import { createTrack, type Cone } from '../world/trackBuilder';
 import type { TrackData } from '../world/TrackData';
 import type { TrackDef, TrackTheme } from '../world/tracks';
@@ -30,6 +31,8 @@ export interface SessionSpec {
   weather?: WeatherPlan;
 }
 
+/** Jalur khas tiap patroli (m) supaya regu mengepung, bukan berbaris. */
+const PATROL_FLANKS = [0, 2.6, -2.6];
 const HEADLIGHT_POWER = 130;
 /** Diredupkan saat disorot kamera TV: pantulannya di aspal basah menyilaukan lensa. */
 const HEADLIGHT_POWER_ON_TV = 14;
@@ -44,6 +47,9 @@ export class RaceSession {
   readonly track: TrackData;
   readonly car: Car;
   readonly bots: Bot[] = [];
+  readonly patrols: Patrol[] = [];
+  /** Perintah untuk semua patroli; diubah mode seiring naiknya level siaga. */
+  pursuit: PursuitOrders = { topSpeed: 34, grip: 15, ram: 4, restraint: 3 };
   readonly lapTimer: LapTimer;
   readonly fx: VehicleFx;
 
@@ -57,10 +63,11 @@ export class RaceSession {
   private lampsOn = false;
   private readonly nightLights: NightLights | null;
   private readonly cones: Cone[];
-  /** Pemain di indeks 0, lalu bot. */
+  /** Pemain di indeks 0, lalu bot, lalu patroli. */
   private readonly cars: Car[];
   private readonly nameplates: THREE.Sprite[] = [];
   private autopilot: Bot | null = null;
+  private playerParked = false;
   private accumulator = 0;
   private playerSlipstream = false;
 
@@ -110,6 +117,24 @@ export class RaceSession {
     this.applyWeather();
   }
 
+  /** Siapkan patroli cadangan. Panggil sebelum balapan mulai supaya shader-nya ikut terkompilasi. */
+  addPatrols(count: number): void {
+    for (let i = 0; i < count; i++) {
+      const car = new Car(this.world, this.scene, this.track, PATROL_PRESET);
+      car.visual.setNight(this.lampsOn);
+      this.patrols.push(new Patrol(car, this.track, PATROL_FLANKS[i % PATROL_FLANKS.length], this.dryTheme.night === true));
+      this.cars.push(car);
+    }
+  }
+
+  /** Mobil lain yang sedang ada di lintasan. */
+  get rivals(): Car[] {
+    return [...this.bots, ...this.patrols.filter((p) => p.onRoad)].map((r) => r.car);
+  }
+
+  /** Mobil pemain direm sampai diam dan kemudinya dilepas (tertangkap patroli). */
+  parkPlayer(): void { this.playerParked = true; }
+
   setNameplatesVisible(on: boolean): void {
     for (const plate of this.nameplates) plate.visible = on;
   }
@@ -136,7 +161,7 @@ export class RaceSession {
 
   /**
    * Jalankan fisika dengan langkah tetap, lalu sinkronkan visual dengan interpolasi.
-   * @param botsRacing false = bot diam di grid (countdown)
+   * @param botsRacing false = lawan diam di tempat (countdown)
    */
   simulate(dt: number, readInput: () => InputState, botsRacing: boolean): void {
     const slip = this.computeSlipstream();
@@ -146,7 +171,9 @@ export class RaceSession {
 
     this.accumulator += dt;
     while (this.accumulator >= FIXED_DT) {
-      if (this.autopilot) {
+      if (this.playerParked) {
+        this.car.update(FIXED_DT, PARKED, playerSurface);
+      } else if (this.autopilot) {
         this.autopilot.update(FIXED_DT, playerSurface, true, this.autopilot.totalProgress(), this.cars);
       } else {
         this.car.update(FIXED_DT, readInput(), playerSurface);
@@ -159,8 +186,14 @@ export class RaceSession {
         };
         bot.update(FIXED_DT, surface, botsRacing, playerProgress, this.cars);
       });
+      for (const patrol of this.patrols) {
+        if (!patrol.onRoad) continue;
+        const surface = { onGrass: !this.track.isOnRoad(patrol.car.group.position), gripMul: this.track.grip };
+        patrol.update(FIXED_DT, surface, this.car, this.pursuit, botsRacing);
+      }
       this.world.step();
       this.car.postPhysics();
+      for (const patrol of this.patrols) if (patrol.onRoad) patrol.car.postPhysics();
       for (const bot of this.bots) bot.car.postPhysics();
       this.accumulator -= FIXED_DT;
     }
@@ -168,6 +201,7 @@ export class RaceSession {
     const alpha = this.accumulator / FIXED_DT;
     this.car.visualSync(alpha, dt);
     for (const bot of this.bots) bot.car.visualSync(alpha, dt);
+    for (const patrol of this.patrols) patrol.sync(alpha, dt);
     this.syncCones();
   }
 
@@ -209,7 +243,7 @@ export class RaceSession {
     return this.cars.map((a) => {
       const fa = a.forwardDir();
       return this.cars.some((b) => {
-        if (b === a) return false;
+        if (b === a || !b.group.visible) return false;
         const dx = b.group.position.x - a.group.position.x;
         const dz = b.group.position.z - a.group.position.z;
         const ahead = dx * fa.x + dz * fa.z;
@@ -235,6 +269,8 @@ export class RaceSession {
     }
   }
 }
+
+const PARKED: InputState = { steer: 0, throttle: 0, brake: 0, handbrake: true, nitro: false, lookBack: false };
 
 /** Pelat nama melayang di atas mobil lawan. */
 function addNameplate(car: Car, name: string, color: number): THREE.Sprite {
