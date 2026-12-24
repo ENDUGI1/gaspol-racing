@@ -22,6 +22,7 @@ const BOOST_PULL = 1.35;    // meter mobil "lepas" dari kamera saat boost
 const DRIFT_SWING = 1.1;    // meter kamera bergeser ke luar tikungan saat drift
 const DRIFT_ROLL = 0.045;   // rad
 const BUZZ = 0.012;         // meter getaran aspal di kecepatan puncak
+const GRADE_FOLLOW = 0.7;   // seberapa jauh kamera ikut miring di tanjakan (1 = penuh, jalan jadi terasa datar)
 const CHASE = {
   chase: { dist: 6.3, speedDist: 0.9, height: 2.35, aim: 0.75 },
   near: { dist: 4.7, speedDist: 0.7, height: 1.55, aim: 0.7 },
@@ -53,6 +54,7 @@ export class CameraRig {
   private speedFov = BASE_FOV;
   private yaw = 0;
   private groundY = 0;
+  private grade = 0; // kemiringan jalan di bawah mobil, diratakan
   private smoothSpeed = 0;
   private introLeft = 0;
   private boostPull = 0;
@@ -84,6 +86,7 @@ export class CameraRig {
     const fwd = car.forwardDir();
     this.yaw = Math.atan2(fwd.x, fwd.z);
     this.groundY = car.group.position.y;
+    this.grade = 0;
     this.smoothSpeed = 0;
     this.boostPull = 0;
     this.swing = 0;
@@ -130,7 +133,10 @@ export class CameraRig {
     this.smoothSpeed += (speedKmh - this.smoothSpeed) * (1 - Math.exp(-2.2 * dt));
     const dist = shape.dist + speedFrac * shape.speedDist + pull;
     const height = shape.height - speedFrac * 0.35; // makin kencang makin rendah: aspal terasa lebih dekat
-    this.groundY += (carPos.y - this.groundY) * (1 - Math.exp(-8 * dt)); // redam guncangan suspensi
+    this.groundY += (carPos.y - this.groundY) * (1 - Math.exp(-(car.airTime > 0.1 ? 5 : 11) * dt)); // redam guncangan suspensi
+    // Di udara kemiringan ditahan: kamera tidak ikut mengangguk bersama moncong mobil
+    if (car.airTime === 0) this.grade += (car.forwardDir().y * GRADE_FOLLOW - this.grade) * (1 - Math.exp(-5 * dt));
+    const grade = lookBack ? -this.grade : this.grade;
 
     // Sapuan pembuka saat lampu start: dari depan grid, memutar rendah ke belakang mobil
     const intro = THREE.MathUtils.smootherstep(this.introLeft / INTRO_S, 0, 1);
@@ -141,11 +147,11 @@ export class CameraRig {
     const side = this.swing * DRIFT_SWING;
     this.camera.position.set(
       carPos.x - dirX * reach - dirZ * side,
-      this.groundY + height * (1 - intro * 0.6),
+      this.groundY + height * (1 - intro * 0.6) - grade * reach * (1 - intro),
       carPos.z - dirZ * reach + dirX * side
     );
     const ahead = 4 * (1 - intro);
-    this.camera.lookAt(carPos.x + dirX * ahead, this.groundY + shape.aim * (1 - intro * 0.7), carPos.z + dirZ * ahead);
+    this.camera.lookAt(carPos.x + dirX * ahead, this.groundY + shape.aim * (1 - intro * 0.7) + grade * ahead, carPos.z + dirZ * ahead);
     this.camera.rotateZ(THREE.MathUtils.clamp(turn, -0.5, 0.5) * 0.1 * calm + this.swing * DRIFT_ROLL);
   }
 

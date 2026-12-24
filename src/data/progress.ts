@@ -71,7 +71,7 @@ export interface Progress {
 }
 
 /** Naikkan setiap kali fisika mobil berubah sampai waktu lap lama tidak sebanding lagi. */
-const HANDLING_ERA = 2;
+const HANDLING_ERA = 3;
 
 const PROGRESS_KEY = 'gaspol-progress';
 export const progress: Progress = {
@@ -83,7 +83,7 @@ if (progress.era !== HANDLING_ERA) {
   progress.era = HANDLING_ERA;
 }
 
-/** Medali & skor tetap; waktu, sektor, dan ghost dari fisika lama dipensiunkan. */
+/** Medali & skor tetap; waktu, sektor, dan ghost dari fisika atau bentuk lintasan lama dipensiunkan. */
 function retireTimes(track: TrackProgress): void {
   if (track.bestMs) track.oldBestMs = track.bestMs;
   delete track.bestMs;

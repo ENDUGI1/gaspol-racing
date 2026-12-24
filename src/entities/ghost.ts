@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { GhostData } from '../data/progress';
+import type { TrackData } from '../world/TrackData';
 import { carBody } from './body';
 import type { Car } from './Car';
 import { CAR_FLOOR_Y } from './carTuning';
 
 const SAMPLE_MS = 100;
+/** Posisi terendah wajar badan mobil di atas jalan (suspensi tertekan). */
+const RIDE_HEIGHT = 0.68;
 
 /** Merekam jejak lap untuk ghost */
 export class GhostRecorder {
@@ -38,7 +41,7 @@ export class GhostPlayer {
   private data: GhostData;
   private frameCount: number;
 
-  constructor(scene: THREE.Scene, data: GhostData) {
+  constructor(scene: THREE.Scene, data: GhostData, private readonly track: TrackData) {
     this.data = data;
     this.frameCount = Math.floor(data.frames.length / 7);
 
@@ -67,11 +70,11 @@ export class GhostPlayer {
     const a = i0 * 7;
     const b = (i0 + 1) * 7;
     this.group.visible = true;
-    this.group.position.set(
-      THREE.MathUtils.lerp(f[a], f[b], alpha),
-      THREE.MathUtils.lerp(f[a + 1], f[b + 1], alpha),
-      THREE.MathUtils.lerp(f[a + 2], f[b + 2], alpha)
-    );
+    const x = THREE.MathUtils.lerp(f[a], f[b], alpha);
+    const z = THREE.MathUtils.lerp(f[a + 2], f[b + 2], alpha);
+    // Ghost yang direkam saat sirkuit masih datar akan tenggelam di bukit: angkat ke permukaan jalan
+    const surface = this.track.roadHeightAt(x, z) + RIDE_HEIGHT;
+    this.group.position.set(x, Math.max(THREE.MathUtils.lerp(f[a + 1], f[b + 1], alpha), surface), z);
     const qa = new THREE.Quaternion(f[a + 3], f[a + 4], f[a + 5], f[a + 6]);
     const qb = new THREE.Quaternion(f[b + 3], f[b + 4], f[b + 5], f[b + 6]);
     this.group.quaternion.slerpQuaternions(qa, qb, alpha);

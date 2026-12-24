@@ -6,8 +6,8 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? 'https://nkswhcadhfkms
 const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON ??
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rc3doY2FkaGZrbXN2d2dqa3V2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEzOTYxMTAsImV4cCI6MjA4Njk3MjExMH0.6jWJI2epNUYWpT79uoCMnPwa3g1qyL0z1tBgVsZc5Wo';
 const TABLE = 'gaspol_laptimes';
-/** Papan dimulai lagi saat fisika mobil berubah (v0.9); waktu sebelumnya tetap di database, hanya tidak ditampilkan. */
-const SEASON_START = '2026-12-24T13:00:00Z';
+/** Papan dimulai lagi saat fisika atau bentuk lintasan berubah (terakhir v1.1, lintasan berbukit); waktu sebelumnya tetap di database, hanya tidak ditampilkan. */
+const SEASON_START = '2026-12-24T18:45:00Z';
 
 export interface LapEntry { name: string; ms: number }
 export interface GhostEntry extends LapEntry { ghost: GhostData | null }

@@ -196,7 +196,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 ### Kandidat berikutnya
 - [ ] Rekam ulang `public/gameplay.gif` dengan grafis baru
-- [ ] Elevasi lintasan (tanjakan & turunan)
+- [x] Elevasi lintasan (tanjakan & turunan) — v1.1
 
 ---
 
@@ -208,8 +208,21 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Patroli bisa mogok** karena benturan (gerak lambat + bonus), lalu diganti unit baru
 - [x] **Skor = denda rupiah**, dirinci di surat tilang bercap saat selesai; rekor per sirkuit
 - [x] **Sirene** — suara meraung/menyalak menurut jarak, kilat di atap, aspal, dan tepi layar
-- [ ] Kandidat berikutnya: start bergulir, elevasi lintasan, AI lebih sabar menyalip di tikungan basah lap pertama
 
 ---
 
-**Status:** v1.0 ✅. Riwayat sebelumnya ada di log git.
+## ⛰️ v1.1 — Lintasan Berbukit
+
+- [x] **Tanjakan, turunan, dan puncak bukit** di keempat sirkuit dan versi terbaliknya; beda tinggi 4–13 m
+- [x] **Lompatan sungguhan** di Pantai Sunset: hitungan waktu melayang, debu & bunyi pendaratan, bonus nitro, pencapaian baru
+- [x] **Satu rumus ketinggian** (`TrackData.surfaceHeight`) untuk aspal, kerb, dinding, medan, dan fisika
+- [x] **Dinding dalam tikungan tajam** tidak lagi terlipat dan menjorok ke jalan (`world/edge.ts`)
+- [x] **Mobil lebih stabil** — kerucut tidak lagi dianggap tanah oleh roda, senggolan & puncak bukit tidak memutar mobil seperti gasing
+- [x] **AI** mengerem sebelum puncak yang menyambung ke tikungan, tidak menyalip di sisi dalam tikungan tajam, mengalah saat mobil depannya tersangkut, mundur dari tembok
+- [x] **Kartu sirkuit** memuat siluet bukit dan beda tinggi
+- [x] **Musim rekor baru** — waktu di sirkuit datar tidak sebanding (data lama tidak dihapus)
+- [ ] Kandidat berikutnya: start bergulir, AI lebih sabar di kerumunan lap pertama, bukit di editor sirkuit
+
+---
+
+**Status:** v1.1 ✅. Riwayat sebelumnya ada di log git.

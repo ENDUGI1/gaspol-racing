@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import type { TrackData } from './TrackData';
 
 const MAX_MARKS = 700;
 const HIDDEN_Y = -1000;
+const LIFT = 0.026; // m di atas aspal
 
 /** Bekas ban: ring buffer quad hitam di aspal */
 export class SkidMarks {
@@ -9,7 +11,7 @@ export class SkidMarks {
   private positions: Float32Array;
   private cursor = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly track: TrackData) {
     this.positions = new Float32Array(MAX_MARKS * 4 * 3);
     for (let i = 0; i < MAX_MARKS * 4; i++) this.positions[i * 3 + 1] = HIDDEN_Y;
 
@@ -36,7 +38,6 @@ export class SkidMarks {
     this.cursor = (this.cursor + 1) % MAX_MARKS;
     const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(0.13);
     const fwd = dir.clone().setY(0).normalize().multiplyScalar(0.45);
-    const y = 0.026;
     const verts = [
       pos.clone().sub(right).sub(fwd),
       pos.clone().add(right).sub(fwd),
@@ -45,7 +46,7 @@ export class SkidMarks {
     ];
     for (let v = 0; v < 4; v++) {
       this.positions[(i * 4 + v) * 3] = verts[v].x;
-      this.positions[(i * 4 + v) * 3 + 1] = y;
+      this.positions[(i * 4 + v) * 3 + 1] = this.track.roadHeightAt(verts[v].x, verts[v].z) + LIFT;
       this.positions[(i * 4 + v) * 3 + 2] = verts[v].z;
     }
     this.geo.getAttribute('position').needsUpdate = true;

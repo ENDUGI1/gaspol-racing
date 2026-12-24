@@ -143,9 +143,11 @@ export class Menu {
            <span class="targets">${(['gold', 'silver', 'bronze'] as const).map((m) => `<span>${medalIcon(m)} ${fmtShort(targets[m])}</span>`).join('')}</span>`;
       return `
         <button class="card track biome-${def.theme.biome}" data-track="${def.id}">
+          ${hillSilhouette(def)}
           ${trackOutline(def)}
           <b>${def.name}</b>
           <span>${t('track_' + original.id)}</span>
+          <span>${t('climb', { n: String(Math.round(trackDataOf(def).climb)) })}</span>
           ${info}
         </button>`;
     }).join('');
@@ -644,6 +646,16 @@ function trackOutline(def: (typeof TRACKS)[number]): string {
   const at = (p: { x: number; z: number }) => `${(p.x - minX + pad).toFixed(0)} ${(p.z - minZ + pad).toFixed(0)}`;
   return `<svg class="outline" viewBox="0 0 ${w.toFixed(0)} ${h.toFixed(0)}" aria-hidden="true">
     <path d="M${pts.map(at).join('L')}Z"/><circle cx="${at(pts[0]).split(' ')[0]}" cy="${at(pts[0]).split(' ')[1]}" r="9"/></svg>`;
+}
+
+/** Penampang naik-turun satu lap di kaki kartu; skalanya sama untuk semua sirkuit supaya bisa dibandingkan. */
+function hillSilhouette(def: (typeof TRACKS)[number]): string {
+  const FULL_SCALE_M = 14;
+  const heights = trackDataOf(def).samples.filter((_, i) => i % 8 === 0).map((p) => p.y);
+  const points = [...heights, heights[0]].map((y, i) => `${i} ${(FULL_SCALE_M + 1 - y).toFixed(1)}`);
+  const end = heights.length;
+  return `<svg class="hills" viewBox="0 0 ${end} ${FULL_SCALE_M + 2}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 ${FULL_SCALE_M + 2}L${points.join('L')}L${end} ${FULL_SCALE_M + 2}Z"/></svg>`;
 }
 
 function specBar(label: string, value: number, min: number, max: number): string {

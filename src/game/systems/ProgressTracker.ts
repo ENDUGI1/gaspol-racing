@@ -26,6 +26,7 @@ export class ProgressTracker {
 
     if (tm.speedKmh >= 120) unlockAchievement('speed_120');
     if (stats.distanceM >= 100_000) unlockAchievement('dist_100km');
+    if (tm.landing >= 1) unlockAchievement('airborne');
     if (car.driftTime > 3) unlockAchievement('drift_3s');
     if (tm.nitroStarted) {
       stats.nitroUses++;

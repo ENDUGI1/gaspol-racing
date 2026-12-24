@@ -56,7 +56,7 @@ export const garuda: RoadCarSpec = {
     face('trim', -1, [1.5, 0.2], [0, 0.7], 0.05);
     face('tail', -1, [1.46, 0.045], [0, 0.76], 0.09);
     face('tail', -1, [0.26, 0.04], [0.6, 0.67], 0.09, -0.12);
-    for (const x of [0.16, 0.42, 0.66]) bin.boxPair('carbon', [0.025, 0.2, 0.42], [x, 0.24, -1.82], [0.3, 0, 0]);
+    for (const x of [0.16, 0.42, 0.66]) bin.boxPair('carbon', [0.025, 0.12, 0.36], [x, 0.27, -1.78], [0.3, 0, 0]);
     exhausts(kit, [0.2], 0.52, -1.95, 0.07);
     wing(kit, { width: 1.66, y: 1.16, z: -1.76, from: 0.86, chord: 0.32 });
     mirrors(kit, 0.72, 0.92, 0.62);

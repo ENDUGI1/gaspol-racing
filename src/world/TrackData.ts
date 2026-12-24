@@ -1,14 +1,25 @@
 import * as THREE from 'three';
+import { heightProfile } from './elevation';
 import { TRACKS, type TrackDef } from './tracks';
 
 /** Jumlah titik sampel sepanjang lintasan. */
 export const TRACK_SAMPLES = 512;
 export const UP = new THREE.Vector3(0, 1, 0);
 const N = TRACK_SAMPLES;
+/** Sampel ke depan & belakang yang ikut menentukan tinggi permukaan (~45 m). */
+const SURFACE_WINDOW = 40;
+const SURFACE_SOFTNESS_M = 2.5;
+/** Dipakai ulang: dipanggil puluhan ribu kali saat sirkuit dibangun. */
+const gaps = new Float64Array(SURFACE_WINDOW * 2 + 1);
 
 export class TrackData {
   samples: THREE.Vector3[] = [];
+  /** Arah laju, selalu mendatar; kemiringannya ada di `slopes`. */
   tangents: THREE.Vector3[] = [];
+  /** Kemiringan jalan searah lintasan (m naik per m maju). */
+  slopes: number[] = [];
+  /** Kelengkungan tegak (1/m): + = puncak, - = lembah. */
+  crests: number[] = [];
   startPos: THREE.Vector3;
   startYaw: number;
   lapLength = 0;
@@ -17,7 +28,7 @@ export class TrackData {
   /** Titik duduk penonton di tribun (diisi saat tribun dibangun). */
   standSeats: { pos: THREE.Vector3; yaw: number }[] = [];
   /** Lingkaran yang sudah dipakai bangunan; vegetasi, kota & penonton menghindarinya. */
-  occupied: { x: number; z: number; r: number }[] = [];
+  occupied: { x: number; y: number; z: number; r: number }[] = [];
 
   /** Cengkeraman aspal saat ini; turun saat hujan. */
   grip: number;
@@ -39,6 +50,12 @@ export class TrackData {
       this.tangents.push(next.clone().sub(prev).normalize());
       this.lapLength += this.samples[i].distanceTo(this.samples[(i + 1) % N]);
     }
+    // Tinggi dipasang terakhir: panjang lap & arah tetap dihitung dari denah datarnya
+    const profile = heightProfile(def.heights ?? [], N, this.lapLength / N);
+    this.slopes = profile.slopes;
+    this.crests = profile.crests;
+    this.samples.forEach((s, i) => { s.y = profile.heights[i]; });
+
     const si = N - 6;
     const tan = this.tangents[si];
     this.startPos = this.samples[si].clone().add(new THREE.Vector3(0, 0.8, 0));
@@ -46,6 +63,47 @@ export class TrackData {
   }
 
   get halfWidth() { return this.def.halfWidth; }
+  /** Punya tanjakan? Sirkuit buatan pemain selalu datar. */
+  get hilly(): boolean { return (this.def.heights?.length ?? 0) > 0; }
+  /** Selisih titik tertinggi & terendah (m). */
+  get climb(): number {
+    const ys = this.samples.map((s) => s.y);
+    return Math.max(...ys) - Math.min(...ys);
+  }
+
+  /** Tinggi permukaan jalan (diteruskan ke samping sampai luar dinding) di titik ini. */
+  roadHeightAt(x: number, z: number): number {
+    if (!this.hilly) return 0;
+    return this.surfaceHeight(x, z, this.nearestIndex(new THREE.Vector3(x, 0, z)));
+  }
+
+  /**
+   * Seperti `roadHeightAt` untuk titik yang diketahui berada di sekitar sampel `near`.
+   * Rata-rata sampel sekitar, berbobot jarak: di sisi dalam hairpin, tempat beberapa bagian jalan
+   * dengan tinggi berbeda sama dekatnya, permukaannya tetap mulus dan tidak patah.
+   */
+  surfaceHeight(x: number, z: number, near: number): number {
+    if (!this.hilly) return 0;
+    const first = near - SURFACE_WINDOW + N;
+    let closest = Infinity;
+    for (let k = 0; k < gaps.length; k++) {
+      const s = this.samples[(first + k) % N];
+      const gap = (x - s.x) ** 2 + (z - s.z) ** 2;
+      gaps[k] = gap;
+      if (gap < closest) closest = gap;
+    }
+    const softness = SURFACE_SOFTNESS_M ** 2;
+    let sum = 0;
+    let weight = 0;
+    for (let k = 0; k < gaps.length; k++) {
+      const farther = (gaps[k] - closest) / softness;
+      if (farther > 6) continue; // bobotnya sudah tak berarti
+      const w = Math.exp(-farther);
+      sum += w * this.samples[(first + k) % N].y;
+      weight += w;
+    }
+    return sum / weight;
+  }
 
   nearestIndex(pos: THREE.Vector3): number {
     let best = 0;

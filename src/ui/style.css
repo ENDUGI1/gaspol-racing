@@ -314,6 +314,9 @@ button.ticket:hover b { color: var(--cabe); }
 .card .medal-gold { color: #ffd24d; } .card .medal-silver { color: #dfe6f0; } .card .medal-bronze { color: #ffb27a; }
 .card:hover, .card:focus-visible { box-shadow: 0 0 0 4px var(--cabe); outline: none; }
 .card.biome-park { --sky: #0d7a4a; } .card.biome-beach { --sky: #c2410c; } .card.biome-mountain { --sky: #3b5566; } .card.biome-city { --sky: #5b21a6; }
+.hills { position: absolute; inset: auto 0 0 0; width: 100%; height: 56%; }
+.hills path { fill: rgba(0,0,0,.2); }
+.card > :not(svg) { position: relative; }
 .outline { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); width: 92px; height: 78px; }
 .outline path { fill: none; stroke: currentColor; stroke-width: 11; stroke-linejoin: round; }
 .outline circle { fill: var(--kunyit); stroke: var(--nila); stroke-width: 4; }

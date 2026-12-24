@@ -234,6 +234,9 @@ const dict: Dict = {
   yes: { id: 'Ya', en: 'Yes' },
   no: { id: 'Tidak', en: 'No' },
   // Dorongan setelah drift
+  jump: { id: 'Terbang {s} dtk!', en: '{s}s airborne!' },
+  climb: { id: 'Beda tinggi {n} m', en: '{n} m climb' },
+  ach_airborne: { id: 'Terbang: melayang 1 detik penuh', en: 'Airborne: stay in the air for a full second' },
   mini_turbo: { id: 'Melesat!', en: 'Boost!' },
   stuck_hint: { id: 'Nyangkut? Tekan R untuk kembali ke lintasan', en: 'Stuck? Press R to get back on track' },
 };

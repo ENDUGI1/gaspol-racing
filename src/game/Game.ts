@@ -40,6 +40,7 @@ import { settings } from '../data/settings';
 import { onAchievement } from '../data/achievements';
 import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
+import { formatDecimal } from '../core/format';
 import { t } from '../core/i18n';
 
 type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
@@ -486,11 +487,19 @@ export class Game implements ModeHost {
       if (tm.crash > HEAVY_CRASH && !settings.reduceFx) this.hitstopLeft = HITSTOP_MS / 1000;
     }
     if (tm.miniTurbo) {
-      this.hud.showBoost();
+      this.hud.showBurst(t('mini_turbo'));
       this.audio.whoosh();
       this.cameraRig.punchFov(6);
       this.cameraRig.addTrauma(0.12);
       haptic(120, 0.3, 0.5);
+    }
+    if (tm.landing > 0) {
+      const weight = Math.min(1, tm.landing);
+      this.hud.showBurst(t('jump', { s: formatDecimal(tm.landing) }));
+      this.audio.thud(weight);
+      this.session?.fx.touchdown(car, tm.landing);
+      this.cameraRig.addTrauma(0.15 + weight * 0.3);
+      haptic(110, 0.3 + weight * 0.5, 0.2);
     }
     if (tm.nitroStarted) {
       this.cameraRig.punchFov(8);

@@ -326,6 +326,22 @@ export class GameAudio {
     this.setRush(0, false);
   }
 
+  /** Hentakan mendarat: dentum rendah yang meluncur turun. */
+  thud(weight: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.frequency.setValueAtTime(120, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.18 + weight * 0.35, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+
   /** Suara tabrakan: burst noise pendek */
   crash(intensity: number) {
     if (!this.ctx) return;

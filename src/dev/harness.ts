@@ -1,11 +1,13 @@
 // Harness tes otomatis — hanya dimuat dengan ?dev di URL.
 // Pakai dari konsol browser:
 //   __harness.race('gp', 'med', 2)      -> balapan vs AI dengan autopilot, kembalikan selisih progres bot
+//   await __harness.lap('malam', { laps: 2 }) -> waktu lap AI, lompatan, benturan (push: 1.2 = nekat + nitro)
 //   __harness.drive(60)                 -> kemudikan pemain 60 detik waktu-game
 // Semua berjalan lewat fastForward (60 FPS tetap), jadi hasilnya tak bergantung kecepatan browser.
 
 import { carSheet, planSheet } from './contactSheet';
 import { runLab } from './handlingLab';
+import { freeze, lap, thaw, view } from './probe';
 
 interface DebugGame {
   state: string;
@@ -133,5 +135,5 @@ interface ChaseProbe {
   hudStatus(): { main: string; pursuit: { level: number } };
 }
 
-(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race, bots, chase, carSheet, planSheet };
+(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race, bots, chase, lap, freeze, thaw, view, carSheet, planSheet };
 (window as unknown as Record<string, unknown>).__lab = runLab;

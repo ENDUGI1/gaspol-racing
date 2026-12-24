@@ -14,6 +14,7 @@ export const ACHIEVEMENTS: { id: string; icon: IconName }[] = [
   { id: 'nitro_10', icon: 'nitro' },
   { id: 'rain_win', icon: 'rain' },
   { id: 'champion', icon: 'crown' },
+  { id: 'airborne', icon: 'mountain' },
   { id: 'escape', icon: 'siren' },
   { id: 'takedown', icon: 'wrench' },
 ];

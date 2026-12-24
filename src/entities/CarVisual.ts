@@ -13,6 +13,8 @@ const PITCH = 0.0022;
 const MAX_LEAN = 0.075;
 
 /** Data per-frame yang dibutuhkan tampilan dari sisi fisika. */
+const CONTACT_SHADOW = 0.62;
+
 export interface CarPose {
   position: THREE.Vector3;
   quaternion: THREE.Quaternion;
@@ -20,6 +22,8 @@ export interface CarPose {
   forwardSpeed: number;
   suspensionLength: (wheel: number) => number;
   braking: boolean;
+  /** Lama melayang (detik); 0 = menapak. */
+  airTime: number;
   /** Percepatan (m/s²) ke kiri & ke depan: membuat bodi oleng dan mengangguk. */
   accelLeft: number;
   accelForward: number;
@@ -42,6 +46,7 @@ export class CarVisual {
   private readonly finish: CarFinish;
   private readonly exhaust: THREE.Vector3;
   private brakeGlow = 0;
+  private readonly contactShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
   private bodyMesh: THREE.Mesh | null = null;
   private bodyOrig: Float32Array | null = null;
@@ -56,7 +61,7 @@ export class CarVisual {
     this.cockpit = new Cockpit(preset.color);
     this.cockpit.group.visible = false;
     this.group.add(this.cockpit.group);
-    this.buildContactShadow();
+    this.contactShadow = this.buildContactShadow();
   }
 
   /** Ujung knalpot di dunia; side = 1 kiri, -1 kanan. */
@@ -90,6 +95,8 @@ export class CarVisual {
 
     this.brakeGlow += ((pose.braking ? 1 : 0) - this.brakeGlow) * Math.min(1, dt * 18);
     this.finish.setBrake(this.brakeGlow);
+    // Bayangan kolong ikut badan mobil, jadi harus hilang begitu roda lepas dari aspal
+    this.contactShadow.material.opacity = CONTACT_SHADOW * Math.max(0, 1 - pose.airTime * 9);
   }
 
   /** Kamera kokpit: sembunyikan bodi luar, tampilkan dashboard + setir. */
@@ -173,15 +180,16 @@ export class CarVisual {
   }
 
   /** Bayangan lembut di kolong: membuat mobil terasa menapak walau shadow map mati. */
-  private buildContactShadow(): void {
+  private buildContactShadow(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(2.9, 5.4).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
-        map: contactShadowTexture(), color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false,
+        map: contactShadowTexture(), color: 0x000000, transparent: true, opacity: CONTACT_SHADOW, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24,
       })
     );
     shadow.position.y = CAR_FLOOR_Y + 0.03;
     this.group.add(shadow);
+    return shadow;
   }
 }

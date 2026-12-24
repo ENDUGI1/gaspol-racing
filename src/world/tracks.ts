@@ -1,3 +1,5 @@
+import type { HeightKnot } from './elevation';
+
 export type Biome = 'park' | 'beach' | 'mountain' | 'city';
 
 export interface TrackTheme {
@@ -33,6 +35,8 @@ export interface TrackDef {
   theme: TrackTheme;
   rampsAt?: number[]; // fraksi 0..1 posisi ramp lompatan
   conesAt?: number[]; // fraksi 0..1 posisi cluster kerucut
+  /** Naik-turun jalan; kosong = datar. Lurusan start (0.87 s.d. 0.13) harus tetap 0: tribun & pit berdiri di sana. */
+  heights?: HeightKnot[];
 }
 
 export const TRACKS: TrackDef[] = [
@@ -53,6 +57,7 @@ export const TRACKS: TrackDef[] = [
       ground: 0x4f7d34, road: 0x86868c, shoulder: 0x8d8468, gripMul: 1,
     },
     conesAt: [0.3, 0.62],
+    heights: [[0.13, 0], [0.27, 5.5], [0.36, 3], [0.47, 6.5], [0.64, 1.5], [0.72, 4], [0.87, 0]],
   },
   {
     id: 'pantai',
@@ -70,6 +75,8 @@ export const TRACKS: TrackDef[] = [
       ground: 0xdcc08a, road: 0x9a918a, shoulder: 0xd8b67c, gripMul: 1,
     },
     rampsAt: [0.3, 0.75],
+    // Deretan bukit pasir di lurusan panjang: mobil kencang terangkat di puncaknya
+    heights: [[0.13, 0], [0.24, 4], [0.345, 1], [0.4, 1], [0.445, 3.6], [0.49, 1.2], [0.545, 3.8], [0.6, 1], [0.7, 3.2], [0.87, 0]],
   },
   {
     id: 'gunung',
@@ -88,6 +95,8 @@ export const TRACKS: TrackDef[] = [
       ground: 0x3f5f35, road: 0x45474d, shoulder: 0x5b5346, rain: true, gripMul: 0.72,
     },
     conesAt: [0.45],
+    // Mendaki ke puncak gunung, lalu turun berkelok
+    heights: [[0.13, 0], [0.3, 7], [0.36, 6], [0.47, 13], [0.54, 12], [0.7, 5], [0.76, 6.2], [0.87, 0]],
   },
   {
     id: 'malam',
@@ -106,6 +115,8 @@ export const TRACKS: TrackDef[] = [
       ground: 0x23262e, road: 0x4b4d58, shoulder: 0x3a3c46, night: true, gripMul: 1,
     },
     conesAt: [0.35, 0.7],
+    // Bukit-bukit curam ala jalanan kota tua; di puncak 0.61 mobil terasa ringan
+    heights: [[0.13, 0], [0.22, 5], [0.26, 5], [0.33, 1.5], [0.45, 6.5], [0.565, 1.5], [0.61, 5.9], [0.655, 1.4], [0.74, 4], [0.87, 0]],
   },
 ];
 
@@ -121,6 +132,7 @@ export function reverseTrack(def: TrackDef): TrackDef {
     points: [def.points[0], ...def.points.slice(1).reverse()],
     rampsAt: mirror(def.rampsAt),
     conesAt: mirror(def.conesAt),
+    heights: def.heights?.map(([lap, metres]): HeightKnot => [1 - lap, metres]).reverse(),
   };
 }
 

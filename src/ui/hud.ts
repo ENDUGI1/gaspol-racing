@@ -349,9 +349,10 @@ export class Hud {
   private boostTimer: number | null = null;
 
   /** Badge singkat saat mini-turbo menyala. */
-  showBoost() {
+  /** Seruan pendek di tengah layar: dorongan drift, lompatan. */
+  showBurst(text: string) {
     const el = document.getElementById('boost')!;
-    el.textContent = t('mini_turbo');
+    el.textContent = text;
     el.classList.remove('show');
     void el.offsetWidth; // restart animasi CSS
     el.classList.add('show');

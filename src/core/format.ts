@@ -1,3 +1,5 @@
+import { settings } from '../data/settings';
+
 const pad = (n: number, len = 2) => String(n).padStart(len, '0');
 
 /** 83456 -> "01:23.456"; null -> "--:--.---" */
@@ -22,6 +24,11 @@ export function formatRupiah(amount: number): string {
 /** 83 -> "1:23" */
 export function formatClock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${pad(Math.floor(seconds % 60))}`;
+}
+
+/** 0.84 -> "0,8" (koma desimal Indonesia) */
+export function formatDecimal(value: number): string {
+  return value.toFixed(1).replace('.', settings.lang === 'id' ? ',' : '.');
 }
 
 export function escapeHtml(s: string): string {

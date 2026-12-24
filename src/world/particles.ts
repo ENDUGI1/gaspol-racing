@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { puffTexture } from './textures';
+import type { TrackData } from './TrackData';
 
 export interface PuffStyle {
   color: THREE.ColorRepresentation;
@@ -17,19 +18,20 @@ export interface PuffStyle {
 const VERTEX = /* glsl */ `
   attribute float aAge;   // 0 lahir .. 1 mati (>= 1 = tidak digambar)
   attribute float aSpin;
+  attribute float aFloor; // tinggi aspal di tempat lahirnya
   uniform vec2 uSize;
   uniform float uViewport;
   varying float vAge;
   varying float vSpin;
   varying float vFogDepth;
-  varying vec2 vPuff; // tinggi pusat & diameter (m)
+  varying vec2 vPuff; // tinggi pusat di atas aspal & diameter (m)
   void main() {
     vAge = aAge;
     vSpin = aSpin + aAge * 1.5 * sign(aSpin - 3.14);
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vFogDepth = -mv.z;
     gl_Position = projectionMatrix * mv;
-    vPuff = vec2(position.y, mix(uSize.x, uSize.y, sqrt(aAge)));
+    vPuff = vec2(position.y - aFloor, mix(uSize.x, uSize.y, sqrt(aAge)));
     gl_PointSize = aAge >= 1.0 ? 0.0 : vPuff.y * projectionMatrix[1][1] * uViewport * 0.5 / max(-mv.z, 0.1);
     if (aAge >= 1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
@@ -65,13 +67,14 @@ export class ParticlePool {
   private readonly age: Float32Array;
   private readonly spin: Float32Array;
   private readonly rate: Float32Array;
+  private readonly floor: Float32Array;
   private readonly geometry = new THREE.BufferGeometry();
   private readonly count: number;
   private readonly gravity: number;
   private cursor = 0;
   private alive = 0;
 
-  constructor(scene: THREE.Scene, private readonly style: PuffStyle) {
+  constructor(scene: THREE.Scene, private readonly track: TrackData, private readonly style: PuffStyle) {
     const count = (this.count = style.count ?? 160);
     this.gravity = style.gravity ?? 0;
     this.positions = new Float32Array(count * 3);
@@ -79,9 +82,11 @@ export class ParticlePool {
     this.age = new Float32Array(count).fill(1);
     this.spin = Float32Array.from({ length: count }, () => Math.random() * 6.28);
     this.rate = new Float32Array(count).fill(1);
+    this.floor = new Float32Array(count);
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     this.geometry.setAttribute('aAge', new THREE.BufferAttribute(this.age, 1));
     this.geometry.setAttribute('aSpin', new THREE.BufferAttribute(this.spin, 1));
+    this.geometry.setAttribute('aFloor', new THREE.BufferAttribute(this.floor, 1));
 
     const material = new THREE.ShaderMaterial({
       vertexShader: VERTEX,
@@ -115,6 +120,7 @@ export class ParticlePool {
     this.positions.set([pos.x + r() * spread, pos.y + r() * spread * 0.5, pos.z + r() * spread], i * 3);
     this.velocities.set([velocity.x + r() * jitter, velocity.y + r() * jitter * 0.7, velocity.z + r() * jitter], i * 3);
     this.age[i] = 0;
+    this.floor[i] = this.track.roadHeightAt(pos.x, pos.z);
     this.rate[i] = 1 / (this.style.life * (0.7 + Math.random() * 0.6));
     this.alive = Math.max(this.alive, 1);
   }
@@ -132,11 +138,12 @@ export class ParticlePool {
       this.velocities[k + 1] = this.velocities[k + 1] * drag - this.gravity * dt;
       this.velocities[k + 2] *= drag;
       this.positions[k] += this.velocities[k] * dt;
-      this.positions[k + 1] = Math.max(0.03, this.positions[k + 1] + this.velocities[k + 1] * dt);
+      this.positions[k + 1] = Math.max(this.floor[i] + 0.03, this.positions[k + 1] + this.velocities[k + 1] * dt);
       this.positions[k + 2] += this.velocities[k + 2] * dt;
     }
     this.geometry.getAttribute('position').needsUpdate = true;
     this.geometry.getAttribute('aAge').needsUpdate = true;
+    this.geometry.getAttribute('aFloor').needsUpdate = true;
   }
 }
 

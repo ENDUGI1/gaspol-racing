@@ -6,8 +6,15 @@ import { worldTime } from './worldClock';
 
 export const SEA_LEVEL = -1.1;
 const SIZE = 1500;
-/** Tanah dijamin rata sampai sejauh ini dari tepi jalan (fisikanya memang bidang datar). */
+/** Perbukitan alami baru mulai sejauh ini dari tepi jalan; di dalamnya tanah hanya mengikuti tinggi jalan. */
 const FLAT_MARGIN = 9;
+/** Tanah setinggi jalan persis sampai di sini dari tepinya (dinding pembatas berdiri di 2,5 m). */
+const VERGE = 3.4;
+/** Tanah di kolong jalan diturunkan supaya petaknya yang besar tidak menembus aspal di tanjakan. */
+const UNDER_ROAD = 0.8;
+const WALL_LINE = 2.6;
+/** Di tempat lain cukup sedikit di bawah, supaya tidak berebut dengan bahu jalan. */
+const SINK = 0.05;
 
 const smooth = THREE.MathUtils.smoothstep;
 
@@ -57,27 +64,78 @@ const HEIGHT: Record<Biome, (x: number, z: number, d: number, r: number) => numb
   city: () => 0,
 };
 
-/** Bentuk tanah di sekitar sirkuit. Selalu rata di jalan dan tepat di luar dinding. */
+/** Seberapa jauh (m dari jalan) ketinggian sirkuit masih mengangkat tanah: pulau & kota kembali ke nol. */
+const LIFT_FADE: Record<Biome, [from: number, to: number] | null> = {
+  park: null, mountain: null, beach: [10, 40], city: [40, 200],
+};
+
+/** Bentuk tanah di sekitar sirkuit: setinggi jalan sampai di luar dinding, lalu berbukit bebas. */
 export class Terrain {
   constructor(private track: TrackData) {}
 
   private get biome(): Biome { return this.track.def.theme.biome; }
 
   heightAt(x: number, z: number): number {
-    if (this.biome === 'city') return 0;
-    const d = this.track.distToCenter(new THREE.Vector3(x, 0, z)) - this.track.halfWidth - FLAT_MARGIN;
-    return d <= 0 ? 0 : HEIGHT[this.biome](x, z, d, Math.hypot(x, z));
+    if (this.biome === 'city' && !this.track.hilly) return 0;
+    const near = this.track.nearestIndex(new THREE.Vector3(x, 0, z));
+    return this.heightNear(x, z, near, this.edgeFrom(x, z, near));
+  }
+
+  /** Jarak ke tepi jalan (m, negatif = di atas aspal), diukur dari sampel terdekatnya. */
+  private edgeFrom(x: number, z: number, near: number): number {
+    const s = this.track.samples[near];
+    return Math.hypot(x - s.x, z - s.z) - this.track.halfWidth;
+  }
+
+  private heightNear(x: number, z: number, near: number, edge: number): number {
+    const d = edge - FLAT_MARGIN;
+    const wild = d <= 0 ? 0 : HEIGHT[this.biome](x, z, d, Math.hypot(x, z));
+    return this.track.hilly ? wild + this.lift(x, z, near, edge) : wild;
+  }
+
+  /** Tinggi tanah yang dibawa sirkuit; di antara dua ruas jalan ia menjadi lereng yang mulus. */
+  private lift(x: number, z: number, near: number, edge: number): number {
+    if (edge <= VERGE) return this.track.surfaceHeight(x, z, near);
+    // Rata-rata berbobot jarak: tepat di tepi jalan nilainya sama dengan jalan itu
+    const { samples, halfWidth } = this.track;
+    const step = edge > 40 ? 8 : 1; // jauh dari jalan tidak perlu teliti
+    let sum = 0;
+    let weights = 0;
+    for (let i = 0; i < samples.length; i += step) {
+      const s = samples[i];
+      const gap = Math.sqrt((x - s.x) ** 2 + (z - s.z) ** 2) - halfWidth - VERGE + 0.05;
+      const w = 1 / (gap * gap);
+      sum += s.y * w;
+      weights += w;
+    }
+    const fade = LIFT_FADE[this.biome];
+    let height = (sum / weights) * (fade ? 1 - smooth(edge, ...fade) : 1);
+    // Pelataran rata di bawah tiap bangunan
+    for (const lot of this.track.occupied) {
+      const inside = 1 - smooth(Math.hypot(x - lot.x, z - lot.z), lot.r, lot.r + 5);
+      if (inside > 0) height = THREE.MathUtils.lerp(height, lot.y, inside * smooth(edge, VERGE, VERGE + 1.5));
+    }
+    return height;
   }
 
   buildMesh(detailed: boolean): THREE.Mesh {
-    const segments = this.biome === 'city' ? 1 : detailed ? 220 : 120;
+    const flat = this.biome === 'city' && !this.track.hilly;
+    const segments = flat ? 1 : detailed ? 220 : 120;
     const geo = new THREE.PlaneGeometry(SIZE, SIZE, segments, segments).rotateX(-Math.PI / 2);
     const pos = geo.getAttribute('position');
+    const probe = new THREE.Vector3();
     // Petak makin rapat ke tengah: detail di dekat jalan, hemat di kejauhan
     for (let i = 0; i < pos.count; i++) {
       const x = condense(pos.getX(i));
       const z = condense(pos.getZ(i));
-      pos.setXYZ(i, x, this.heightAt(x, z) - 0.05, z);
+      if (flat) {
+        pos.setXYZ(i, x, -SINK, z);
+        continue;
+      }
+      const near = this.track.nearestIndex(probe.set(x, 0, z));
+      const edge = this.edgeFrom(x, z, near);
+      const sink = this.track.hilly && edge < WALL_LINE ? UNDER_ROAD : SINK;
+      pos.setXYZ(i, x, this.heightNear(x, z, near, edge) - sink, z);
     }
     geo.computeVertexNormals();
     this.paint(geo);

@@ -13,6 +13,8 @@ export interface Telemetry {
   /** Event satu-frame. */
   nitroStarted: boolean;
   miniTurbo: boolean;
+  /** Lama lompatan yang berakhir di frame ini (detik), 0 = tidak ada. */
+  landing: number;
   gear: number;
   rpm: number;
   input: InputState;
@@ -33,6 +35,7 @@ export function readTelemetry(session: RaceSession, input: InputState, dt: numbe
     crash: car.consumeCrash(),
     nitroStarted: car.consumeNitroStart(),
     miniTurbo: car.consumeMiniTurbo(),
+    landing: car.consumeLanding(),
     gear,
     rpm,
     input,

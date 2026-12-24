@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Car } from '../entities/Car';
 import { TRACK_SAMPLES as N, type TrackData } from '../world/TrackData';
-import { leftAt, pointBeside } from '../world/ribbon';
+import { leftAt, pointBeside } from '../world/edge';
 
 type ShotKind = 'trackside' | 'dolly' | 'heli' | 'front' | 'orbit';
 
@@ -64,7 +64,7 @@ export class TvDirector {
     const spacing = track.lapLength / N;
     this.anchor = (at + Math.round(Math.max(18, (car.speedKmh() / 3.6) * 2 / spacing))) % N;
     this.anchorPos.copy(pointBeside(track, this.anchor, this.side * (track.halfWidth + 1.5)));
-    this.anchorPos.y = 0.7 + Math.random() * 2.6;
+    this.anchorPos.y += 0.7 + Math.random() * 2.6;
   }
 
   private framing(car: Car, track: TrackData, at: number, fwd: THREE.Vector3): { pos: THREE.Vector3; fov: number; follow: number } {
@@ -82,14 +82,14 @@ export class TvDirector {
         const offset = (pos.x - center.x) * left.x + (pos.z - center.z) * left.z;
         const limit = track.halfWidth + 1.6;
         const lateral = THREE.MathUtils.clamp(offset + this.side * 5, -limit, limit) - offset;
-        return { pos: pos.clone().addScaledVector(left, lateral).addScaledVector(fwd, 3).setY(0.95), fov: 48, follow: 12 };
+        return { pos: pos.clone().addScaledVector(left, lateral).addScaledVector(fwd, 3).setY(pos.y + 0.17), fov: 48, follow: 12 };
       }
       case 'heli':
         return { pos: pos.clone().addScaledVector(fwd, -13).add(new THREE.Vector3(this.side * 7, 11, 0)), fov: 40, follow: 2.6 };
       case 'orbit':
         return { pos: pos.clone().add(new THREE.Vector3(Math.sin(this.angle) * 9.5, 5.2, Math.cos(this.angle) * 9.5)), fov: 50, follow: 20 };
       case 'front':
-        return { pos: pos.clone().addScaledVector(fwd, 6.4).setY(1.05), fov: 44, follow: 14 };
+        return { pos: pos.clone().addScaledVector(fwd, 6.4).setY(pos.y + 0.27), fov: 44, follow: 14 };
     }
   }
 

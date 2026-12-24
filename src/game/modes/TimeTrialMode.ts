@@ -36,7 +36,7 @@ export class TimeTrialMode extends BaseMode {
   attach(session: RaceSession): void {
     super.attach(session);
     const ghostData = this.request.ghost?.data ?? trackProgress(this.request.trackId).ghost;
-    if (ghostData) this.ghost = new GhostPlayer(session.scene, ghostData);
+    if (ghostData) this.ghost = new GhostPlayer(session.scene, ghostData, session.track);
     if (this.request.ghost) this.host.hud.showToast(`${t('ghost_vs')} ${this.request.ghost.name}`, 'ghost');
   }
 
@@ -72,7 +72,7 @@ export class TimeTrialMode extends BaseMode {
     record.bestMs = ms;
     record.ghost = this.recorder.stop();
     this.ghost?.dispose(this.session.scene);
-    this.ghost = new GhostPlayer(this.session.scene, record.ghost);
+    this.ghost = new GhostPlayer(this.session.scene, record.ghost, this.session.track);
     this.host.hud.showToast(`${t('new_record')} ${formatShort(ms)}`, 'star');
     if (leaderboardAvailable() && !DEV && isOfficialTrack(this.request.trackId)) { // sesi dev/autopilot jangan mengotori papan skor global
       void submitTime(this.request.trackId, settings.playerName || 'Racer', ms, record.ghost).catch(() => {});

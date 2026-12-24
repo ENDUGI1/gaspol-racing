@@ -1,17 +1,8 @@
 import * as THREE from 'three';
-import { TrackData, TRACK_SAMPLES as N, UP } from './TrackData';
+import { edgePoint, leftAt, surfacePoint } from './edge';
+import { TrackData, TRACK_SAMPLES as N } from './TrackData';
 
 const wrap = (i: number) => ((i % N) + N) % N;
-
-/** Vektor satuan ke kiri lintasan di sampel i. */
-export function leftAt(track: TrackData, i: number): THREE.Vector3 {
-  return new THREE.Vector3().crossVectors(UP, track.tangents[wrap(i)]).normalize();
-}
-
-/** Titik di sisi lintasan: offset + = kiri. */
-export function pointBeside(track: TrackData, i: number, offset: number): THREE.Vector3 {
-  return track.samples[wrap(i)].clone().addScaledVector(leftAt(track, i), offset);
-}
 
 interface RibbonOptions {
   halfWidth: number;
@@ -26,28 +17,41 @@ interface RibbonOptions {
   tiled?: boolean;
 }
 
-/** Pita datar mengikuti lintasan (jalan, garis, kerb). U melintang, V memanjang. */
-export function flatRibbon(track: TrackData, o: RibbonOptions): THREE.BufferGeometry {
+/** Arah tegak lurus permukaan jalan di sampel i. */
+export function roadNormal(track: TrackData, i: number): THREE.Vector3 {
+  return track.tangents[wrap(i)].clone().multiplyScalar(-track.slopes[wrap(i)]).setY(1).normalize();
+}
+
+/** Lebar satu lajur segitiga (m). Di tanjakan yang menikung, pita selebar jalan harus dipecah supaya lapisannya tidak saling tembus. */
+const COLUMN_M = 1.25;
+
+/** Pita mengikuti permukaan lintasan (jalan, garis, kerb). U melintang, V memanjang. */
+export function roadRibbon(track: TrackData, o: RibbonOptions): THREE.BufferGeometry {
   const from = o.from ?? 0;
   const to = o.to ?? N;
   const uvLength = o.uvLength ?? 8;
   const repeats = Math.max(1, Math.round(track.lapLength / uvLength));
   const across = o.tiled ? (o.halfWidth * 2) / uvLength : 1;
+  const columns = track.hilly ? Math.max(1, Math.ceil((o.halfWidth * 2) / COLUMN_M)) : 1;
   const position: number[] = [];
   const normal: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
   for (let i = from; i <= to; i++) {
-    const offset = typeof o.offset === 'function' ? o.offset(wrap(i)) : o.offset ?? 0;
-    const l = pointBeside(track, i, offset + o.halfWidth);
-    const r = pointBeside(track, i, offset - o.halfWidth);
-    position.push(l.x, o.y, l.z, r.x, o.y, r.z);
-    normal.push(0, 1, 0, 0, 1, 0);
+    // Offset yang berubah-ubah tidak punya satu garis sejajar yang bisa dirapikan
+    const [offset, place] = typeof o.offset === 'function' ? [o.offset(wrap(i)), surfacePoint] : [o.offset ?? 0, edgePoint];
+    const n = roadNormal(track, i);
     const v = (i / N) * repeats;
-    uv.push(0, v, across, v);
-    if (i < to) {
-      const a = (i - from) * 2;
-      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    for (let c = 0; c <= columns; c++) {
+      const k = c / columns; // 0 = tepi kiri, 1 = tepi kanan
+      const p = place(track, i, offset + o.halfWidth * (1 - 2 * k));
+      position.push(p.x, p.y + o.y, p.z);
+      normal.push(n.x, n.y, n.z);
+      uv.push(across * k, v);
+      if (c === columns || i === to) continue;
+      const a = (i - from) * (columns + 1) + c;
+      const b = a + columns + 1;
+      index.push(a, a + 1, b, a + 1, b + 1, b);
     }
   }
   return buildGeometry(position, normal, uv, index);
@@ -76,9 +80,9 @@ export function wallStrip(track: TrackData, o: StripOptions): THREE.BufferGeomet
   const uv: number[] = [];
   const index: number[] = [];
   for (let i = o.from; i <= o.to; i++) {
-    const p = pointBeside(track, i, o.offset);
+    const p = edgePoint(track, i, o.offset);
     const n = leftAt(track, i).multiplyScalar(leftSide ? -1 : 1);
-    position.push(p.x, o.y0, p.z, p.x, o.y1, p.z);
+    position.push(p.x, p.y + o.y0, p.z, p.x, p.y + o.y1, p.z);
     normal.push(n.x, 0, n.z, n.x, 0, n.z);
     const k = (i - o.from) / (o.to - o.from);
     const u = leftSide || o.alongTravel ? u0 + (u1 - u0) * k : u1 + (u0 - u1) * k;
@@ -98,6 +102,14 @@ function buildGeometry(position: number[], normal: number[], uv: number[], index
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
+  return geo;
+}
+
+/** Baringkan geometri datar (y = tinggi di atas aspal) mengikuti naik-turunnya jalan. */
+export function drape(track: TrackData, geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!track.hilly) return geo;
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + track.roadHeightAt(pos.getX(i), pos.getZ(i)));
   return geo;
 }
 

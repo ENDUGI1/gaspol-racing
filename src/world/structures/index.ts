@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../rng';
-import { pointBeside } from '../ribbon';
+import { pointBeside } from '../edge';
 import { adAtlasTexture, checkerTexture, posterTexture } from '../textures';
 import { TRACK_SAMPLES as N, type TrackData } from '../TrackData';
 import { propSpotSafe, WALL_GAP, yawToward } from '../trackside';
@@ -55,7 +55,7 @@ export function buildStructures(track: TrackData, scene: THREE.Scene): void {
 function claim(track: TrackData, { at, offset, radius, margin }: Lot): Placement | null {
   const pos = pointBeside(track, at, offset);
   if (!propSpotSafe(track, pos, at, margin) || track.isOccupied(pos.x, pos.z)) return null;
-  track.occupied.push({ x: pos.x, z: pos.z, r: radius });
+  track.occupied.push({ x: pos.x, y: pos.y, z: pos.z, r: radius });
   return { pos, yaw: yawToward(pos, track.samples[at % N]) };
 }
 
@@ -68,7 +68,7 @@ function raiseFlags(track: TrackData, scene: THREE.Scene, site: BuildSite): void
   const m = new THREE.Matrix4();
   finish.forEach((pos, i) => {
     site.place(pole(5.4), { pos, yaw: 0 });
-    checker.setMatrixAt(i, m.makeRotationY(track.startYaw + (i ? Math.PI / 2 : -Math.PI / 2)).setPosition(pos.x, 4.75, pos.z));
+    checker.setMatrixAt(i, m.makeRotationY(track.startYaw + (i ? Math.PI / 2 : -Math.PI / 2)).setPosition(pos.x, pos.y + 4.75, pos.z));
   });
 
   const rng = mulberry32(77);

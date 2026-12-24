@@ -4,6 +4,10 @@
 
 ![Start di GP Nusantara](docs/gp-start.jpg)
 
+| Lompatan di Pantai Sunset | Tanjakan Pegunungan Hujan | Bukit kota Neon Malam |
+|---|---|---|
+| ![Mobil melayang](docs/lompat.jpg) | ![Tanjakan basah](docs/tanjakan-gunung.jpg) | ![Bukit kota](docs/bukit-malam.jpg) |
+
 | Kabur dari patroli | Blokade jalan | Surat tilang di akhir |
 |---|---|---|
 | ![Dikejar patroli](docs/kejar-patroli.jpg) | ![Blokade di Neon Malam](docs/blokade.jpg) | ![Surat tilang](docs/surat-tilang.jpg) |
@@ -21,6 +25,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 ## Fitur
 
 - 🏎️ **Handling arcade yang berkarakter**: ketuk rem tangan untuk masuk drift, tahan sudutnya dengan gas dan setir, lepas untuk dorongan ekstra. Girboks 6 percepatan, bodi limbung mengikuti beban, di atas fisika raycast vehicle Rapier
+- ⛰️ **Lintasan berbukit**: tanjakan, turunan, dan puncak bukit di keempat sirkuit, sampai beda tinggi 13 m di pegunungan. Mobil benar-benar melayang di Pantai Sunset, dan lompatan panjang dihadiahi nitro
 - 🚨 **Kabur dari Patroli**: bertahan 5 level siaga dari regu patroli yang mengejar, mengepung, dan memasang blokade. Skornya denda, hasilnya selembar surat tilang
 - 🚙 **Semua model dibuat sendiri lewat kode**: 5 mobil pemain, 3 mobil lawan (Patroli, Angkot 07, Badak V8), tribun, pit, warung kopi, billboard, umbul-umbul. Nol unduhan model 3D
 - 🎨 **Identitas visual spanduk warung**: huruf lukis, waktu lap di pelat nomor, tiket tantangan harian, ikon gambar sendiri
@@ -109,7 +114,7 @@ src/
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
-├── world/                  sirkuit (TrackData, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
+├── world/                  sirkuit (TrackData, elevation, edge, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
 │                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush
 ├── game/
 │   ├── Game.ts             state machine + game loop (orkestrator)

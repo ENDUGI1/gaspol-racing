@@ -101,7 +101,7 @@ export class RaceSession {
 
     this.cars = [this.car, ...this.bots.map((b) => b.car)];
     this.lapTimer = new LapTimer(this.track);
-    this.fx = new VehicleFx(this.scene, theme, this.weather);
+    this.fx = new VehicleFx(this.scene, this.track, this.weather);
     this.applyWeather();
   }
 

@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TrackData } from './TrackData';
 import type { Terrain } from './terrain';
 import { mulberry32 } from './rng';
-import { pointBeside, tint } from './ribbon';
+import { pointBeside } from './edge';
+import { tint } from './ribbon';
 import { worldTime } from './worldClock';
 
 type Rng = () => number;

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from './rng';
-import { pointBeside, tint, wallStrip } from './ribbon';
+import { edgePoint, pointBeside } from './edge';
+import { drape, tint, wallStrip } from './ribbon';
 import { AD_ROWS, adAtlasTexture, CHEVRON_ROW, SPONSOR_ROWS, fenceTexture, gantryTexture, glowTexture } from './textures';
 import { BuildSite } from './structures/Blueprint';
 import { LAMP_HEAD, lampPost } from './structures/plans';
@@ -12,6 +13,8 @@ import { worldTime } from './worldClock';
 export const WALL_GAP = 2.5;
 const WALL_THICKNESS = 0.6;
 const WALL_HEIGHT = 1;
+/** Kaki dinding tertanam sedalam ini, supaya tidak menggantung di lereng. */
+const WALL_FOOT = -0.8;
 /** Panel dinding & papan dibuat per kelipatan sampel ini (512 habis dibagi 4). */
 const PANEL = 4;
 const CORNER_CURVATURE = 0.06;
@@ -51,14 +54,14 @@ export function buildBarriers(track: TrackData, scene: THREE.Scene): void {
       const stripe = (i / PANEL) % 2 === 0;
       const color = corner ? (stripe ? 0xc92f2a : 0xe9e9e6) : night ? 0x5a5e6c : 0xb9b9b4;
       solids.push(
-        tint(wallStrip(track, { offset: side * inner, y0: 0, y1: WALL_HEIGHT, from: i, to }), color),
-        tint(wallStrip(track, { offset: side * outer, y0: 0, y1: WALL_HEIGHT, from: i, to }), color),
+        tint(wallStrip(track, { offset: side * inner, y0: WALL_FOOT, y1: WALL_HEIGHT, from: i, to }), color),
+        tint(wallStrip(track, { offset: side * outer, y0: WALL_FOOT, y1: WALL_HEIGHT, from: i, to }), color),
         tint(wallCap(track, side * inner, side * outer, i, to), color)
       );
       // Chevron di sisi luar tikungan, sponsor di lurusan
       const outside = corner && Math.sign(bend) !== side;
       const row = outside ? CHEVRON_ROW : !corner && (i / PANEL) % 3 !== 0 ? Math.floor(rng() * SPONSOR_ROWS) : -1;
-      if (row < 0) continue;
+      if (row < 0 || panelLength(track, i, side * inner) < track.lapLength / N * PANEL * 0.6) continue; // panel gepeng di sudut
       boards.push(wallStrip(track, {
         offset: side * (inner - 0.03), y0: 0.14, y1: 0.92, from: i, to,
         v: [1 - (row + 1) / AD_ROWS, 1 - row / AD_ROWS],
@@ -84,6 +87,10 @@ export function buildBarriers(track: TrackData, scene: THREE.Scene): void {
   if (night) buildNeonRail(track, scene, inner);
 }
 
+function panelLength(track: TrackData, i: number, offset: number): number {
+  return edgePoint(track, i, offset).distanceTo(edgePoint(track, i + PANEL, offset));
+}
+
 /** Tutup atas dinding. */
 function wallCap(track: TrackData, a: number, b: number, from: number, to: number): THREE.BufferGeometry {
   const position: number[] = [];
@@ -91,9 +98,9 @@ function wallCap(track: TrackData, a: number, b: number, from: number, to: numbe
   const uv: number[] = [];
   const index: number[] = [];
   for (let i = from; i <= to; i++) {
-    const p = pointBeside(track, i, a);
-    const q = pointBeside(track, i, b);
-    position.push(p.x, WALL_HEIGHT, p.z, q.x, WALL_HEIGHT, q.z);
+    const p = edgePoint(track, i, a);
+    const q = edgePoint(track, i, b);
+    position.push(p.x, p.y + WALL_HEIGHT, p.z, q.x, q.y + WALL_HEIGHT, q.z);
     normal.push(0, 1, 0, 0, 1, 0);
     uv.push(0, 0, 1, 0);
     if (i === to) break;
@@ -133,8 +140,8 @@ export function buildCatchFence(track: TrackData, scene: THREE.Scene): void {
     for (const side of [1, -1]) {
       nets.push(wallStrip(track, { offset: side * offset, y0: 0.9, y1: top, from, to, u: [0, repeats], v: [0, (top - 0.9) / 0.9] }));
       for (let i = from; i < to; i += 6) {
-        const p = pointBeside(track, i, side * offset);
-        posts.push(new THREE.CylinderGeometry(0.05, 0.05, top, 5).translate(p.x, top / 2, p.z));
+        const p = edgePoint(track, i, side * offset);
+        posts.push(new THREE.CylinderGeometry(0.05, 0.05, top, 5).translate(p.x, p.y + top / 2, p.z));
       }
     }
   }
@@ -171,7 +178,7 @@ export function buildGantry(track: TrackData, scene: THREE.Scene): void {
     group.add(banner);
   }
   const p = track.samples[0];
-  group.position.set(p.x, 0, p.z);
+  group.position.copy(p);
   group.rotation.y = Math.atan2(track.tangents[0].x, track.tangents[0].z);
   scene.add(group);
 }
@@ -265,7 +272,8 @@ export class NightLights {
       this.heads.push(head);
       bulbs.push(new THREE.BoxGeometry(0.7, 0.1, 0.4).rotateY(yaw).translate(head.x, head.y, head.z));
       const reach = pointBeside(track, i, side * track.halfWidth * 0.35);
-      pools.push(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2).translate(reach.x, 0.05, reach.z));
+      const facets = track.hilly ? 10 : 1;
+      pools.push(drape(track, new THREE.PlaneGeometry(20, 20, facets, facets).rotateX(-Math.PI / 2).translate(reach.x, 0.05, reach.z)));
     }
 
     if (!this.heads.length) return;

@@ -1,7 +1,13 @@
 import * as THREE from 'three';
+import type { Terrain } from './terrain';
 import type { TrackData } from './TrackData';
 import { mulberry32 } from './rng';
 import { adAtlasTexture, AD_ROWS, SPONSOR_ROWS } from './textures';
+
+/** Gedung menancap sedalam ini supaya tidak menggantung di lereng. */
+const FOUNDATION = 6;
+
+interface Building { x: number; z: number; w: number; d: number; h: number; ground: number }
 
 const NEON = [0x25e6ff, 0xff2bd0, 0xffa726, 0x7c5cff];
 
@@ -39,12 +45,12 @@ function facadeMaterial(): THREE.MeshStandardMaterial {
 }
 
 /** Kota di sekeliling sirkuit malam: gedung berjendela, garis neon, dan papan iklan menyala. */
-export function buildCity(track: TrackData, density: number): THREE.Object3D[] {
+export function buildCity(track: TrackData, terrain: Terrain, density: number): THREE.Object3D[] {
   const rng = mulberry32(77);
   const cell = 21;
   const reach = 15;
   const probe = new THREE.Vector3();
-  const buildings: { x: number; z: number; w: number; d: number; h: number }[] = [];
+  const buildings: Building[] = [];
   for (let gx = -reach; gx <= reach; gx++) {
     for (let gz = -reach; gz <= reach; gz++) {
       const w = 11 + rng() * 6;
@@ -56,7 +62,7 @@ export function buildCity(track: TrackData, density: number): THREE.Object3D[] {
       if (skip || clearance < 5 || track.isOccupied(x, z, Math.hypot(w, d) / 2) || rng() > 0.35 + density) continue;
       // Rendah di dekat trek supaya tidak menutup pandangan, menjulang di belakang
       const h = 7 + rng() * 9 + THREE.MathUtils.smoothstep(clearance, 8, 90) * (14 + Math.pow(rng(), 2.2) * 85);
-      buildings.push({ x, z, w, d, h });
+      buildings.push({ x, z, w, d, h, ground: terrain.heightAt(x, z) });
     }
   }
 
@@ -68,16 +74,16 @@ export function buildCity(track: TrackData, density: number): THREE.Object3D[] {
   const color = new THREE.Color();
   let n = 0;
   buildings.forEach((b, i) => {
-    m.makeScale(b.w, b.h, b.d).setPosition(b.x, b.h / 2, b.z);
+    m.makeScale(b.w, b.h + FOUNDATION, b.d).setPosition(b.x, b.ground + (b.h - FOUNDATION) / 2, b.z);
     towers.setMatrixAt(i, m);
     towers.setColorAt(i, color.setHSL(0.62 + rng() * 0.12, 0.2, 0.35 + rng() * 0.4));
     if (rng() < 0.45 && n + 2 <= neonCount) {
       color.set(NEON[Math.floor(rng() * NEON.length)]).multiplyScalar(2.4);
       // Bingkai atap menyala
-      neon.setMatrixAt(n, m.makeScale(b.w + 0.3, 0.28, b.d + 0.3).setPosition(b.x, b.h - 0.6, b.z));
+      neon.setMatrixAt(n, m.makeScale(b.w + 0.3, 0.28, b.d + 0.3).setPosition(b.x, b.ground + b.h - 0.6, b.z));
       neon.setColorAt(n++, color);
       const corner = rng() < 0.5 ? 1 : -1;
-      neon.setMatrixAt(n, m.makeScale(0.3, b.h * 0.8, 0.3).setPosition(b.x + corner * b.w / 2, b.h * 0.55, b.z + b.d / 2));
+      neon.setMatrixAt(n, m.makeScale(0.3, b.h * 0.8, 0.3).setPosition(b.x + corner * b.w / 2, b.ground + b.h * 0.55, b.z + b.d / 2));
       neon.setColorAt(n++, color);
     }
   });
@@ -86,7 +92,7 @@ export function buildCity(track: TrackData, density: number): THREE.Object3D[] {
 }
 
 /** Papan iklan LED di gedung yang dekat dengan trek, menghadap ke jalan. */
-function buildSigns(track: TrackData, buildings: { x: number; z: number; w: number; d: number; h: number }[], rng: () => number): THREE.Object3D[] {
+function buildSigns(track: TrackData, buildings: Building[], rng: () => number): THREE.Object3D[] {
   const near = buildings.filter((b) => track.distToCenter(new THREE.Vector3(b.x, 0, b.z)) < track.halfWidth + 34);
   const mat = new THREE.MeshBasicMaterial({ map: adAtlasTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
   const group = new THREE.Group();
@@ -101,11 +107,12 @@ function buildSigns(track: TrackData, buildings: { x: number; z: number; w: numb
     const uv = geo.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / AD_ROWS);
     const sign = new THREE.Mesh(geo, mat);
+    const height = b.ground + Math.min(b.h - 2, 7.5);
     if (alongX) {
-      sign.position.set(b.x + Math.sign(dx) * (b.w / 2 + 0.12), Math.min(b.h - 2, 7.5), b.z);
+      sign.position.set(b.x + Math.sign(dx) * (b.w / 2 + 0.12), height, b.z);
       sign.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
     } else {
-      sign.position.set(b.x, Math.min(b.h - 2, 7.5), b.z + Math.sign(dz) * (b.d / 2 + 0.12));
+      sign.position.set(b.x, height, b.z + Math.sign(dz) * (b.d / 2 + 0.12));
       sign.rotation.y = dz > 0 ? 0 : Math.PI;
     }
     group.add(sign);

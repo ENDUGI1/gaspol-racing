@@ -25,6 +25,8 @@ interface Motion {
   forwardSpeed: number;
   speed: number;
   slipAngle: number;
+  /** Jumlah roda yang menapak. */
+  contacts: number;
   grounded: boolean;
 }
 
@@ -42,6 +44,7 @@ export class Car {
   nitroActive = false;
   flippedTime = 0;    // detik dalam keadaan terbalik
   boostTime = 0;      // sisa durasi drift boost (detik)
+  airTime = 0;        // lama melayang saat ini (detik)
 
   private controller: RAPIER.DynamicRayCastVehicleController;
   private track: TrackData;
@@ -54,6 +57,7 @@ export class Car {
   private braking = false;
   private kickLeft = 0;
   private miniTurboFired = false;
+  private landedAfter = 0;
   private nitroStarted = false;
   private prevPos = new THREE.Vector3();
   private currPos = new THREE.Vector3();
@@ -150,12 +154,16 @@ export class Car {
 
     const { engine, brake } = this.computeDrive(input, surface, motion.forwardSpeed);
     this.applyWheelForces(engine, brake, input.handbrake, surface);
+    this.trackJump(dt, motion.grounded);
     if (motion.grounded) this.shapeMotion(dt, motion, forces);
-    else this.pullDown(dt);
+    else this.fly(dt);
+    this.steady(dt, motion, grip);
     this.trackFlip(dt);
 
     this.braking = input.brake > 0 && motion.forwardSpeed > 0.5;
-    this.controller.updateVehicle(dt);
+    // Roda hanya menapak di jalan & ramp. Kalau kerucut terlindas dianggap tanah, satu roda mendapat
+    // cengkeraman menyamping yang ngawur dan mobil melintir.
+    this.controller.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC);
   }
 
   private readMotion(): Motion {
@@ -169,7 +177,7 @@ export class Car {
     }
     let contacts = 0;
     for (let i = 0; i < 4; i++) if (this.controller.wheelIsInContact(i)) contacts++;
-    return { forward, forwardSpeed: this.velocityAlong(forward), speed, slipAngle, grounded: contacts >= 2 };
+    return { forward, forwardSpeed: this.velocityAlong(forward), speed, slipAngle, contacts, grounded: contacts >= 2 };
   }
 
   private slippery(surface: Surface): boolean { return surface.onGrass && !this.preset.grassImmune; }
@@ -299,10 +307,55 @@ export class Car {
     this.body.setLinvel({ x, y: v.y, z }, true);
   }
 
-  /** Di udara mobil jatuh lebih cepat dari aslinya: lompatan terasa berbobot, tidak melayang. */
-  private pullDown(dt: number): void {
+  /**
+   * Di udara mobil jatuh lebih cepat dari aslinya (lompatan terasa berbobot), dan moncongnya
+   * menunduk mengikuti lintasan jatuhnya supaya mendarat di keempat roda.
+   */
+  private fly(dt: number): void {
     const v = this.body.linvel();
     this.body.setLinvel({ x: v.x, y: v.y - CFG.airGravity * dt, z: v.z }, true);
+
+    const speed = Math.hypot(v.x, v.z);
+    if (speed < 8 || this.forwardSpeed() < 0) return;
+    const nose = this.forwardDir().y;
+    const wanted = THREE.MathUtils.clamp(v.y / speed, -0.3, 0.2);
+    const right = this.rightDir();
+    const spin = this.body.angvel();
+    const rolling = spin.x * right.x + spin.y * right.y + spin.z * right.z; // + = moncong naik
+    const correction = ((wanted - nose) * CFG.jump.levelling - rolling) * Math.min(1, dt * 8);
+    this.body.setAngvel({ x: spin.x + right.x * correction, y: spin.y + right.y * correction, z: spin.z + right.z * correction }, true);
+  }
+
+  /**
+   * Jaga mobil dari putaran yang mustahil dihasilkan setirnya sendiri: disenggol dari samping, atau di puncak
+   * bukit saat satu roda yang masih menggigit memutarnya seperti gasing. Selama roda belum menapak
+   * semua, oleng ikut diredam; di udara moncong diluruskan ke arah gerak.
+   */
+  private steady(dt: number, motion: Motion, grip: number): void {
+    if (this.drift.active || motion.speed < 12 || motion.forwardSpeed < 0) return;
+    const planted = motion.contacts === 4;
+    const spin = this.body.angvel();
+    const limit = (CFG.cornerGrip * grip * (planted ? 1.6 : 1.15)) / motion.speed;
+    const wanted = motion.grounded
+      ? THREE.MathUtils.clamp(spin.y, -limit, limit)
+      : THREE.MathUtils.clamp(-motion.slipAngle * 2.5, -1, 1);
+    const yaw = (wanted - spin.y) * Math.min(1, dt * 14);
+    const roll = planted ? 0 : -(spin.x * motion.forward.x + spin.z * motion.forward.z) * Math.min(1, dt * 7);
+    if (yaw === 0 && roll === 0) return;
+    this.body.setAngvel({ x: spin.x + motion.forward.x * roll, y: spin.y + yaw, z: spin.z + motion.forward.z * roll }, true);
+  }
+
+  /** Lompatan panjang dihargai nitro; lamanya dilaporkan sekali lewat consumeLanding(). */
+  private trackJump(dt: number, grounded: boolean): void {
+    if (!grounded) {
+      this.airTime += dt;
+      return;
+    }
+    if (this.airTime >= CFG.jump.minAir && this.flippedTime === 0) {
+      this.landedAfter = this.airTime;
+      this.nitroCharge = Math.min(1, this.nitroCharge + this.airTime * CFG.jump.nitroPerSecond);
+    }
+    this.airTime = 0;
   }
 
   private trackFlip(dt: number): void {
@@ -352,6 +405,13 @@ export class Car {
     return fired;
   }
 
+  /** Lama lompatan yang baru saja selesai (detik); 0 kalau tidak ada. Sekali baca. */
+  consumeLanding(): number {
+    const seconds = this.landedAfter;
+    this.landedAfter = 0;
+    return seconds;
+  }
+
   // ---------- Tampilan ----------
 
   /** Render pakai posisi interpolasi antara dua tick fisika — kunci anti-getar. */
@@ -364,6 +424,7 @@ export class Car {
       forwardSpeed: this.forwardSpeed(),
       suspensionLength: (i) => this.controller.wheelSuspensionLength(i) ?? CFG.wheel.restLength,
       braking: this.braking,
+      airTime: this.airTime,
       accelLeft: -this.accel.dot(this.rightDir()),
       accelForward: this.accel.dot(this.forwardDir()),
     }, dt);
@@ -403,6 +464,8 @@ export class Car {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.boostTime = 0;
     this.kickLeft = 0;
+    this.airTime = 0;
+    this.landedAfter = 0;
     this.steerInput = 0;
     this.drift.cancel();
     this.gearbox.reset();

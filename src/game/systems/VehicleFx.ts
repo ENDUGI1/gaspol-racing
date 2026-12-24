@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Car } from '../../entities/Car';
 import { ParticlePool, Rain } from '../../world/particles';
 import { SkidMarks } from '../../world/skidmarks';
-import type { TrackTheme } from '../../world/tracks';
+import type { TrackData } from '../../world/TrackData';
 import type { Weather } from '../../world/weather';
 
 const UP_SLOW = new THREE.Vector3(0, 0.9, 0);
@@ -20,24 +20,25 @@ export class VehicleFx {
   private readonly skids: SkidMarks;
   private readonly rain: Rain | null;
 
-  constructor(scene: THREE.Scene, theme: TrackTheme, private readonly weather: Weather) {
+  constructor(scene: THREE.Scene, track: TrackData, private readonly weather: Weather) {
+    const { theme } = track.def;
     const dim = theme.night ? 0.28 : theme.rain ? 0.7 : 0.95;
-    this.smoke = new ParticlePool(scene, {
+    this.smoke = new ParticlePool(scene, track, {
       color: new THREE.Color(0.86, 0.87, 0.9).multiplyScalar(dim), opacity: 0.42, size: [0.7, 4.2], life: 1.5, count: 220,
     });
-    this.dust = new ParticlePool(scene, {
+    this.dust = new ParticlePool(scene, track, {
       color: new THREE.Color(DUST_COLOR[theme.biome]).multiplyScalar(dim), opacity: 0.5, size: [0.6, 3.4], life: 1.1,
     });
-    this.flame = new ParticlePool(scene, {
+    this.flame = new ParticlePool(scene, track, {
       color: new THREE.Color(0.35, 0.75, 2.6), opacity: 0.9, size: [0.55, 0.12], life: 0.16, additive: true, count: 60,
     });
-    this.sparks = new ParticlePool(scene, {
+    this.sparks = new ParticlePool(scene, track, {
       color: new THREE.Color(5, 2.2, 0.6), opacity: 1, size: [0.2, 0.06], life: 0.5, gravity: 9, additive: true, count: 90,
     });
     this.spray = weather.canRain
-      ? new ParticlePool(scene, { color: 0xb8c4d0, opacity: 0.2, size: [0.5, 3.2], life: 0.7, count: 260 })
+      ? new ParticlePool(scene, track, { color: 0xb8c4d0, opacity: 0.2, size: [0.5, 3.2], life: 0.7, count: 260 })
       : null;
-    this.skids = new SkidMarks(scene);
+    this.skids = new SkidMarks(scene, track);
     this.rain = weather.canRain ? new Rain(scene) : null;
   }
 
@@ -45,14 +46,25 @@ export class VehicleFx {
   burst(car: Car, intensity: number): void {
     const v = car.body.linvel();
     const base = new THREE.Vector3(v.x * 0.4, 2.2, v.z * 0.4);
-    const at = car.group.position.clone().addScaledVector(car.forwardDir(), 1.2).setY(0.5);
+    const at = car.group.position.clone().addScaledVector(car.forwardDir(), 1.2);
+    at.y -= 0.28;
     for (let i = 0; i < 10 + intensity * 26; i++) this.sparks.emit(at, base, 9, 1.4);
+  }
+
+  /** Mendarat dari lompatan: debu mengepul di keempat roda, percikan kalau hentakannya keras. */
+  touchdown(car: Car, seconds: number): void {
+    const v = car.body.linvel();
+    const spread = new THREE.Vector3(v.x * 0.3, 1.2, v.z * 0.3);
+    for (const side of [0, 1] as const) {
+      for (let i = 0; i < 6 + seconds * 10; i++) this.dust.emit(car.rearWheelWorld(side), spread, 5, 0.7);
+    }
+    if (seconds > 0.6) this.burst(car, 0.25);
   }
 
   /** Asap dari kap mesin mobil yang mogok. */
   engineSmoke(car: Car, dt: number): void {
     if (Math.random() > dt * 22) return;
-    const hood = car.group.position.clone().addScaledVector(car.forwardDir(), 1.3).setY(0.75);
+    const hood = car.group.position.clone().addScaledVector(car.forwardDir(), 1.3);
     this.smoke.emit(hood, new THREE.Vector3(0, 2.1, 0), 0.9);
   }
 

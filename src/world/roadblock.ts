@@ -6,7 +6,7 @@ import { PATROL_PRESET } from '../entities/carPresets';
 import { CAR_FLOOR_Y } from '../entities/carTuning';
 import { SirenLights } from '../entities/SirenLights';
 import { barricade } from './structures/plans';
-import { leftAt, pointBeside } from './ribbon';
+import { leftAt, pointBeside } from './edge';
 import type { TrackData } from './TrackData';
 import { WALL_GAP } from './trackside';
 
@@ -120,7 +120,7 @@ export class Roadblock {
     const at = this.track.samples[this.index!].clone().addScaledVector(leftAt(this.track, this.index!), offset);
     const { body, object } = prop;
     body.setEnabled(true);
-    body.setTranslation({ x: at.x, y: height, z: at.z }, true);
+    body.setTranslation({ x: at.x, y: at.y + height, z: at.z }, true);
     body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);

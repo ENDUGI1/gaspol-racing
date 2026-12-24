@@ -14,7 +14,7 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
     const p = track.samples[idx];
     const tan = track.tangents[idx];
     const yaw = Math.atan2(tan.x, tan.z);
-    const tilt = 0.15; // ~8.5 derajat
+    const tilt = 0.15 + Math.atan(track.slopes[idx]); // ~8.5 derajat dari permukaan jalan
 
     const q = new THREE.Quaternion()
       .setFromAxisAngle(UP, yaw)
@@ -22,7 +22,7 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(track.halfWidth * 0.5, 0.15, 3)
-        .setTranslation(p.x, 0.35, p.z)
+        .setTranslation(p.x, p.y + 0.35, p.z)
         .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
         .setFriction(0.8),
       body
@@ -32,7 +32,7 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
       new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.6 })
     );
     mesh.add(rampChevrons(track.halfWidth));
-    mesh.position.set(p.x, 0.35, p.z);
+    mesh.position.set(p.x, p.y + 0.35, p.z);
     mesh.quaternion.copy(q);
     mesh.castShadow = true;
     scene.add(mesh);
@@ -54,7 +54,7 @@ export function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.S
       // Silinder (bukan cone) + CCD: stabil ditabrak & tidak "tembus" saat mobil kencang
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
-          .setTranslation(pos.x, 0.4, pos.z)
+          .setTranslation(pos.x, pos.y + 0.4, pos.z)
           .setLinearDamping(1.2)
           .setAngularDamping(1.6)
           .setCcdEnabled(true)
@@ -68,7 +68,7 @@ export function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.S
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = true;
       scene.add(mesh);
-      cones.push({ body, mesh, home: new THREE.Vector3(pos.x, 0.4, pos.z) });
+      cones.push({ body, mesh, home: new THREE.Vector3(pos.x, pos.y + 0.4, pos.z) });
     }
   }
   return cones;

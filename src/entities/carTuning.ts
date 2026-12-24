@@ -23,6 +23,8 @@ export const CAR_TUNING = {
   brakeForce: 24,
   handbrakeBrake: 10,
   airGravity: 9,         // gravitasi tambahan (m/s²) saat melayang
+  /** Lompatan: lama melayang minimum (detik) yang dihargai, dan nitro per detik melayang. */
+  jump: { minAir: 0.38, nitroPerSecond: 0.3, levelling: 3.2 },
   throttleRamp: 9,       // seberapa cepat gas mencapai target (per detik)
 
   // ---- Setir ----

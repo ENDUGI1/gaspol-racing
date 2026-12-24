@@ -27,7 +27,7 @@ export class RushGate {
     const idx = Math.floor(this.progress * this.track.samples.length);
     const p = this.track.samples[idx];
     const tan = this.track.tangents[idx];
-    this.group.position.set(p.x, 0, p.z);
+    this.group.position.copy(p);
     this.group.rotation.y = Math.atan2(tan.x, tan.z);
   }
 

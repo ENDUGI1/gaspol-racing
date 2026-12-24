@@ -39,7 +39,7 @@ export class Confetti {
       const drop = (((s.y * BOX.y - this.time * s.fall) % BOX.y) + BOX.y) % BOX.y;
       piece.position.set(
         wrap(s.x * BOX.x, BOX.x, center.x) + Math.sin(this.time * 1.7 + s.spin * 9) * 0.35,
-        drop,
+        center.y - 0.78 + drop,
         wrap(s.z * BOX.z, BOX.z, center.z)
       );
       piece.rotation.set(this.time * s.spin, s.x * 6, this.time * s.spin * 0.6);
