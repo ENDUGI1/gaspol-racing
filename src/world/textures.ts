@@ -282,7 +282,7 @@ export function nameplateTexture(name: string, accent: string): THREE.CanvasText
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '34px "Racing Sans One", sans-serif';
-    ctx.fillText(name, 128, 30);
+    ctx.fillText(name, 128, 30, 216);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;

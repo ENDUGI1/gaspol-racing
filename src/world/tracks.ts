@@ -109,6 +109,27 @@ export const TRACKS: TrackDef[] = [
   },
 ];
 
+const REVERSED = '-r';
+
+/** Sirkuit yang sama dilaju ke arah sebaliknya: tikungan, rekor, dan ghost-nya berbeda. */
+export function reverseTrack(def: TrackDef): TrackDef {
+  const mirror = (spots?: number[]) => spots?.map((f) => 1 - f);
+  return {
+    ...def,
+    id: def.id + REVERSED,
+    name: `${def.name} ⟲`,
+    points: [def.points[0], ...def.points.slice(1).reverse()],
+    rampsAt: mirror(def.rampsAt),
+    conesAt: mirror(def.conesAt),
+  };
+}
+
+/** Id sirkuit asal, tanpa penanda arah terbalik. */
+export function baseTrackId(id: string): string {
+  return id.endsWith(REVERSED) ? id.slice(0, -REVERSED.length) : id;
+}
+
 export function findTrack(id: string): TrackDef {
-  return TRACKS.find((d) => d.id === id) ?? TRACKS[0];
+  const def = TRACKS.find((d) => d.id === baseTrackId(id)) ?? TRACKS[0];
+  return id.endsWith(REVERSED) ? reverseTrack(def) : def;
 }

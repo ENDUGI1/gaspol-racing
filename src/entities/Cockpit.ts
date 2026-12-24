@@ -10,6 +10,8 @@ export class Cockpit {
   readonly group = new THREE.Group();
   private readonly wheel = new THREE.Group();
   private readonly needle: THREE.Mesh;
+  private readonly mirrorGlass: THREE.Mesh;
+  private readonly plainGlass: THREE.Material;
 
   constructor(paint: number) {
     const leather = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 });
@@ -17,10 +19,18 @@ export class Cockpit {
     const accent = new THREE.MeshBasicMaterial({ color: 0xffd166 });
     const red = new THREE.MeshBasicMaterial({ color: 0xff4438 });
 
-    this.group.add(dashboard(leather), hood(paint), ...frame(leather), mirror(leather, trim));
+    this.group.add(dashboard(leather), hood(paint), ...frame(leather));
+    this.mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.084).rotateY(Math.PI).translate(0, 0, -0.017), trim);
+    this.plainGlass = trim;
+    this.group.add(mirror(leather, this.mirrorGlass));
     this.needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.062, 0.004).translate(0, 0.024, 0), red);
     this.group.add(this.gauge(leather, accent));
     this.buildWheel(leather, trim, red);
+  }
+
+  /** Tampilkan pemandangan belakang di kaca spion; null = kaca polos. */
+  setMirror(view: THREE.Texture | null): void {
+    this.mirrorGlass.material = view ? new THREE.MeshBasicMaterial({ map: view }) : this.plainGlass;
   }
 
   update(steer: number, speedMs: number): void {
@@ -95,12 +105,9 @@ function frame(material: THREE.Material): THREE.Mesh[] {
   return [...pillars, beam(new THREE.Vector3(-0.72, 1.42, 0.04), new THREE.Vector3(0.72, 1.42, 0.04), 0.09)];
 }
 
-function mirror(shell: THREE.Material, glass: THREE.Material): THREE.Group {
+function mirror(shell: THREE.Material, glass: THREE.Mesh): THREE.Group {
   const group = new THREE.Group();
-  group.add(
-    new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.075, 0.03), shell),
-    new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.058).rotateY(Math.PI).translate(0, 0, -0.016), glass)
-  );
+  group.add(new THREE.Mesh(new THREE.BoxGeometry(0.385, 0.106, 0.03), shell), glass);
   group.position.set(0, 1.27, 0.2);
   group.rotation.y = 0.25;
   return group;

@@ -22,6 +22,9 @@ export class LapTimer {
 
   constructor(private track: TrackData) {}
 
+  /** Posisi terakhir di lintasan, 0..1. */
+  get fraction(): number { return this.lastProgress; }
+
   get started(): boolean {
     return this.lapStart !== null;
   }

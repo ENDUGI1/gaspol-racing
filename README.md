@@ -8,6 +8,10 @@
 |---|---|---|
 | ![Garasi](docs/garasi.jpg) | ![Kokpit](docs/kokpit.jpg) | ![Hasil balapan](docs/pantai.jpg) |
 
+| Hujan di Neon Malam | Podium kejuaraan |
+|---|---|
+| ![Hujan malam](docs/hujan-malam.jpg) | ![Podium](docs/podium.jpg) |
+
 Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **desktop maupun HP** tanpa install apa pun. Bisa juga di-install sebagai aplikasi (PWA) dan dimainkan offline.
 
 ## Fitur
@@ -15,6 +19,10 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🏎️ Fisika mobil sungguhan (raycast vehicle: suspensi, penggerak roda belakang, rem tangan drift) dengan interpolasi render yang mulus di layar 60–120 Hz
 - 🚙 **Model 3D asli** — 5 mobil pemain + bot polisi/warga (roda berputar & belok), tribun, pit, billboard, lampu jalan dari Kenney Racing Kit
 - 🗺️ **4 dunia berbeda**: taman GP Nusantara, pulau Pantai Sunset (laut, palem, ramp lompatan), Pegunungan Hujan (aspal basah, kabut, pinus), dan kota **Neon Malam** (gedung menyala, papan LED)
+- 👑 **Mode Kejuaraan**: 5 seri dengan poin 10-6-4-2, grid terbalik menurut klasemen, podium di akhir musim; progres musim tersimpan
+- 🌦️ **Cuaca dinamis**: hujan bisa turun dan reda di tengah balapan; aspal membasah lalu mengering perlahan, cengkeraman dan gaya AI ikut berubah
+- ⟲ **Sirkuit terbalik**: keempat sirkuit bisa dilaju ke arah sebaliknya, dengan rekor sendiri
+- ⏱️ **Waktu sektor S1/S2/S3** ala F1 (ungu = rekor, hijau = tercepat sesi ini)
 - 🌅 **Rendering HDR**: langit & awan shader, pantulan lingkungan per sirkuit, cat mobil clearcoat, bloom, tone mapping ACES, blur kecepatan. Semua tekstur dibuat prosedural, tanpa unduhan gambar
 - 🎬 **Kamera siaran TV**: demo balapan di latar menu dan tayangan setelah finis (kamera pinggir trek, dolly, helikopter, moncong)
 - 🎨 **Garasi 3D**: panggung berputar dengan lantai memantul dan 11 warna cat per mobil
@@ -25,11 +33,11 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - ⚡ **Mini-turbo** ala kart — drift dengan rem tangan, lepas tepat di tikungan untuk dorongan ekstra
 - 🚦 **Start lampu ala F1** — lima lampu merah menyala lalu padam serentak, plus lampu rem mobil yang benar-benar menyala
 - 🏁 **Time Trial** lawan ghost sendiri atau **unduh ghost juara dunia** dari leaderboard
-- 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 8 achievements
+- 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 10 achievements
 - 🔥 **Nitro** dari drift, asap ban, bekas ban, bodi penyok saat tabrakan, sorak penonton
 - 🔧 **Track editor** — gambar sirkuitmu sendiri, bagikan via link
 - 📷 **Foto mode** — kamera bebas + unduh screenshot
-- 🎥 4 mode kamera termasuk kokpit setir kanan + spion (V)
+- 🎥 4 mode kamera termasuk kokpit setir kanan dengan **kaca spion yang benar-benar memantulkan lawan** di belakang
 - 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
 - 🔊 Mesin 5-speed dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
 - 📱 Kontrol fleksibel: keyboard, tombol sentuh (posisi bisa digeser), joystick, **tilt**, dan **gamepad**
@@ -84,7 +92,7 @@ tanpa menyentuh game loop.
 src/
 ├── main.ts                 bootstrap (13 baris)
 ├── core/                   utilitas murni: storage, i18n, format waktu, konstanta, link sirkuit
-├── data/                   data pemain yang tersimpan: setelan, progres, achievement, karir, daily
+├── data/                   data pemain yang tersimpan: setelan, progres, achievement, karir, kejuaraan, daily
 ├── entities/
 │   ├── Car.ts              fisika kendaraan (gas, setir, drift, nitro, mini-turbo)
 │   ├── CarVisual.ts        tampilan mobil (model 3D, roda, lampu rem, penyok)
@@ -93,7 +101,7 @@ src/
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
-├── world/                  sirkuit (TrackData, trackBuilder, trackside, obstacles), alam (sky, terrain,
+├── world/                  sirkuit (TrackData, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
 │                           vegetation, city), tekstur prosedural, model 3D, partikel, gerbang rush
 ├── game/
 │   ├── Game.ts             state machine + game loop (orkestrator)
@@ -102,8 +110,10 @@ src/
 │   ├── CameraRig.ts        kamera pemain: chase/dekat/kap/kokpit
 │   ├── TvDirector.ts       sutradara siaran TV (menu & setelah finis)
 │   ├── Showroom.ts         ruang pamer garasi
+│   ├── Podium.ts           panggung juara di akhir musim
+│   ├── MirrorView.ts       pemandangan belakang untuk kaca spion
 │   ├── PhotoMode.ts, LapTimer.ts, types.ts
-│   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Qualifying, Drift, Rush
+│   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Championship, Qualifying, Drift, Rush
 │   └── systems/            Countdown (lampu F1), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
 ├── ui/                     HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol

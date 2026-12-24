@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SectorSplit } from '../game/systems/SectorTimer';
 import type { LapTimer } from '../world/LapTimer';
 import { formatTime } from '../core/format';
 import { t } from '../core/i18n';
@@ -23,6 +24,8 @@ export interface HudFrame {
   dots: MapDot[];
   /** Urut dari posisi terdepan; kosong = papan disembunyikan. */
   standings: TowerRow[];
+  /** Waktu tiap sektor lap ini; null = belum dilewati. Kosong = disembunyikan. */
+  sectors: readonly (SectorSplit | null)[];
 }
 
 const SPEEDO = { w: 264, h: 104 };
@@ -37,6 +40,8 @@ export class Hud {
   private wrongEl = document.getElementById('wrongway')!;
   private toastEl = document.getElementById('toast')!;
   private towerEl = document.getElementById('tower')!;
+  private sectorsEl = document.getElementById('sectors')!;
+  private sectorEls = [...document.querySelectorAll<HTMLElement>('#sectors > i')];
   private towerRows = new Map<string, HTMLElement>();
   private speedoCtx: CanvasRenderingContext2D;
   private mapCtx: CanvasRenderingContext2D;
@@ -77,6 +82,7 @@ export class Hud {
     this.wrongEl.style.display = f.lap.wrongWay ? 'block' : 'none';
     if (f.lap.wrongWay) this.wrongEl.textContent = t('wrong_way');
     this.updateTower(f.standings);
+    this.updateSectors(f.sectors);
     this.drawSpeedo(f);
     this.drawMinimap(f.dots);
   }
@@ -102,6 +108,15 @@ export class Hud {
     const rank = status?.match(/^P\d+/)?.[0] ?? '';
     if (rank && rank !== this.lastRank && this.lastRank) punch(this.posEl, 1.35);
     this.lastRank = rank;
+  }
+
+  private updateSectors(splits: HudFrame['sectors']) {
+    this.sectorsEl.style.display = splits.length ? 'flex' : 'none';
+    this.sectorEls.forEach((el, i) => {
+      const split = splits[i];
+      el.className = split?.verdict ?? '';
+      setText(el, split ? (split.ms / 1000).toFixed(2) : `S${i + 1}`);
+    });
   }
 
   /** Papan klasemen ala siaran TV: baris bergeser mulus saat ada yang menyalip. */

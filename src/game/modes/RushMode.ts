@@ -12,6 +12,7 @@ const REFERENCE_LAP_M = 612; // bonus diskalakan dengan panjang sirkuit
 /** Checkpoint Rush: kejar gerbang berikutnya sebelum waktu habis; tiap gerbang menambah waktu. */
 export class RushMode extends BaseMode {
   readonly id = 'rush' as const;
+  readonly showSectors = false;
   private gate!: RushGate;
   private timeLeft = 0;
   private gates = 0;

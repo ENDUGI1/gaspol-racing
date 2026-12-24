@@ -21,6 +21,7 @@ export class AudioDirector {
   update(session: RaceSession, tm: Telemetry, racing: boolean): void {
     const car = session.car;
     this.audio.setScreech(!tm.onGrass && tm.slip > 1.4 ? Math.min(1, (tm.slip - 1.4) / 3) : 0);
+    this.audio.setRain(session.weather.rainfall);
     this.audio.updateEngine(tm.rpm, car.throttleNow, car.nitroActive || car.boostTime > 0, car.preset.pitch ?? 1);
 
     if (tm.gear !== this.lastGear) {

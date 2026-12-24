@@ -32,6 +32,8 @@ export interface GameMode {
   readonly id: RaceMode;
   /** Target lap untuk HUD; null = tanpa batas. */
   readonly hudLaps: number | null;
+  /** Tampilkan waktu sektor? (tak relevan di mode yang bukan soal waktu lap) */
+  readonly showSectors: boolean;
   sessionNeeds(): SessionNeeds;
   attach(session: RaceSession): void;
   /** Lampu start padam. */
@@ -51,6 +53,7 @@ export interface GameMode {
 export abstract class BaseMode implements GameMode {
   abstract readonly id: RaceMode;
   readonly hudLaps: number | null = null;
+  readonly showSectors: boolean = true;
   protected session!: RaceSession;
 
   constructor(protected host: ModeHost, protected request: RaceRequest) {}

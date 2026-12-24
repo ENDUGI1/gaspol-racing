@@ -4,6 +4,9 @@ import { CameraRig } from './CameraRig';
 import { PhotoMode } from './PhotoMode';
 import { TvDirector } from './TvDirector';
 import { Showroom } from './Showroom';
+import { Podium } from './Podium';
+import { MirrorView } from './MirrorView';
+import type { MenuStage } from './studio';
 import { RaceSession } from './RaceSession';
 import { createMode } from './modes/createMode';
 import type { GameMode, ModeHost } from './modes/GameMode';
@@ -15,27 +18,28 @@ import { QualityGovernor } from './systems/QualityGovernor';
 import { Countdown } from './systems/Countdown';
 import { DeviceComfort } from './systems/DeviceComfort';
 import { StuckHint } from './systems/StuckHint';
+import { SectorTimer } from './systems/SectorTimer';
 import { Hud, type MapDot } from '../ui/hud';
-import { Menu } from '../ui/menu';
+import { Menu, type MenuBackdrop } from '../ui/menu';
 import { Input, type InputState } from '../ui/input';
 import { ButtonLayoutEditor } from '../ui/ButtonLayoutEditor';
 import { GameAudio } from '../services/audio';
 import { haptic } from '../services/haptics';
 import { fetchTopGhost } from '../services/leaderboard';
-import { CARS } from '../entities/carPresets';
+import { BOT_PRESETS, CARS } from '../entities/carPresets';
 import { BOT_SKILLS } from '../entities/Bot';
 import { equippedCar } from '../data/garage';
 import { findTrack, TRACKS, type TrackDef } from '../world/tracks';
 import { trackSelfTooClose } from '../world/TrackData';
 import { preloadAssets, resolveKitModels } from '../world/models';
-import { progress } from '../data/progress';
+import { progress, saveProgress, trackProgress } from '../data/progress';
+import { nextRound, playerGridSlot, ROUND_LAPS, seasonTable } from '../data/championship';
 import { settings } from '../data/settings';
 import { onAchievement } from '../data/achievements';
 import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
 import { t } from '../core/i18n';
 
-type MenuBackdrop = 'race' | 'garage';
 type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
 
 const MAX_FRAME_DT = 0.05;
@@ -57,6 +61,7 @@ export class Game implements ModeHost {
   private readonly photo: PhotoMode;
   private readonly tv: TvDirector;
   private readonly showroom: Showroom;
+  private readonly mirror: MirrorView;
   private readonly input: Input;
   private readonly menu: Menu;
   private readonly buttonEditor: ButtonLayoutEditor;
@@ -70,25 +75,30 @@ export class Game implements ModeHost {
   private state: GameState = 'boot';
   private session: RaceSession | null = null;
   private mode: GameMode | null = null;
+  private sectors: SectorTimer | null = null;
   private lastFrame = performance.now();
   private clockOffset = 0;
   private timers: number[] = [];
   private hitstopLeft = 0;
   private blur = 0;
-  /** Latar menu: balapan demo di sirkuit acak, atau ruang pamer garasi. */
+  /** Latar menu: balapan demo di sirkuit acak, ruang pamer garasi, atau podium juara. */
   private backdrop: MenuBackdrop | null = null;
+  /** Panggung di balik menu kalau latarnya bukan balapan. */
+  private stage: MenuStage | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.pipeline = new RenderPipeline(canvas);
     this.cameraRig = new CameraRig(this.pipeline.camera);
     this.tv = new TvDirector(this.pipeline.camera);
     this.showroom = new Showroom(canvas, this.pipeline.camera);
+    this.mirror = new MirrorView(this.pipeline.renderer);
     this.countdown = new Countdown(this.hud, this.audio);
     this.audioDirector = new AudioDirector(this.audio);
     this.quality = new QualityGovernor({
       setRenderScale: (scale) => this.pipeline.setRenderScale(scale),
       onDowngrade: () => {
         this.pipeline.applyQuality();
+        this.fitMirror();
         this.hud.showToast(t('quality_auto'));
       },
     });
@@ -141,6 +151,10 @@ export class Game implements ModeHost {
     this.session?.car.setFirstPerson(false);
     this.session?.setNameplatesVisible(false);
     this.tv.reset();
+    if (result.playerWon) {
+      this.session?.celebrate(Infinity);
+      this.audio.fanfare();
+    }
     document.body.classList.add('broadcast');
     this.later(delayMs, () => {
       this.hud.showCenterText('');
@@ -169,17 +183,26 @@ export class Game implements ModeHost {
       preset: equippedCar(request.carId),
       gridSlot: needs.gridSlot,
       bots: needs.bots,
+      weather: request.opts?.weather,
     });
     mode.attach(session);
-    session.lapTimer.onLapStart = (now) => mode.onLapStart(now);
+    // Sirkuit buatan berganti-ganti bentuk, jadi rekor sektornya tidak disimpan
+    const sectorRecords = request.customDef ? [] : (trackProgress(request.trackId).bestSectors ??= []);
+    const sectors = new SectorTimer(sectorRecords, saveProgress);
+    session.lapTimer.onLapStart = (now) => {
+      sectors.onLapStart();
+      mode.onLapStart(now);
+    };
     session.lapTimer.onLapComplete = (ms) => {
       this.tracker.onLapComplete();
+      sectors.onLapComplete(ms);
       mode.onLapComplete(ms);
     };
-    session.car.setFirstPerson(this.cameraRig.firstPerson);
-
     this.session = session;
     this.mode = mode;
+    this.sectors = sectors;
+    this.fitCockpit();
+    this.fitMirror();
     this.pipeline.attach(session.scene, session.look);
     this.audioDirector.reset();
     this.hud.setTrack(session.track);
@@ -213,6 +236,7 @@ export class Game implements ModeHost {
     this.session?.dispose();
     this.session = null;
     this.mode = null;
+    this.sectors = null;
   }
 
   // ---------- Latar menu ----------
@@ -221,9 +245,9 @@ export class Game implements ModeHost {
     if (this.state !== 'menu' || this.backdrop === kind) return;
     this.leaveBackdrop();
     this.backdrop = kind;
-    if (kind === 'garage') {
-      this.showroom.show(equippedCar(progress.car));
-      this.pipeline.attach(this.showroom.scene, this.showroom.look);
+    this.stage = this.buildStage(kind);
+    if (this.stage) {
+      this.pipeline.attach(this.stage.scene, this.stage.look);
       return;
     }
     this.session ??= createDemoRace();
@@ -231,14 +255,29 @@ export class Game implements ModeHost {
     this.tv.reset();
   }
 
+  private buildStage(kind: MenuBackdrop): MenuStage | null {
+    if (kind === 'garage') {
+      this.showroom.show(equippedCar(progress.car));
+      return this.showroom;
+    }
+    if (kind === 'podium' && progress.season) {
+      return new Podium(this.pipeline.camera, seasonTable(progress.season).map((row) => ({
+        name: row.name,
+        preset: row.you ? equippedCar(progress.car) : BOT_PRESETS[Number(row.id.slice(3))],
+      })));
+    }
+    return null;
+  }
+
   private leaveBackdrop(): void {
-    if (this.backdrop === 'garage') this.showroom.leave();
+    this.stage?.leave();
+    this.stage = null;
     this.backdrop = null;
   }
 
   private updateBackdrop(dt: number): void {
-    if (this.backdrop === 'garage') {
-      this.showroom.update(dt, this.menu.dockWidth);
+    if (this.stage) {
+      this.stage.update(dt, this.menu.dockWidth);
       this.pipeline.frameBesidePanel(this.menu.dockWidth);
       return;
     }
@@ -292,7 +331,7 @@ export class Game implements ModeHost {
 
   private cycleCamera(): void {
     const mode = this.cameraRig.cycle();
-    this.session?.car.setFirstPerson(this.cameraRig.firstPerson);
+    this.fitCockpit();
     this.hud.showToast(`🎥 ${t('camera')}: ${mode}`);
   }
 
@@ -327,7 +366,24 @@ export class Game implements ModeHost {
     } else if (this.state === 'menu') {
       this.updateBackdrop(dt);
     }
-    if (render) this.pipeline.render();
+    if (!render) return;
+    if (session && this.mirrorInView()) this.mirror.render(session);
+    this.pipeline.render();
+  }
+
+  /** Spion hanya digambar saat terlihat, dan hanya di kualitas tinggi (menggambar dunia dua kali itu mahal). */
+  private mirrorInView(): boolean {
+    return this.pipeline.highQuality && this.cameraRig.firstPerson && (this.state === 'countdown' || this.state === 'racing');
+  }
+
+  /** Interior mobil & tata letak HUD mengikuti kamera yang dipilih. */
+  private fitCockpit(): void {
+    this.session?.car.setFirstPerson(this.cameraRig.firstPerson);
+    document.body.classList.toggle('cockpit', this.cameraRig.firstPerson);
+  }
+
+  private fitMirror(): void {
+    this.session?.car.visual.setMirror(this.pipeline.highQuality ? this.mirror.texture : null);
   }
 
   /**
@@ -387,7 +443,11 @@ export class Game implements ModeHost {
       car.reset();
       this.hud.showToast('🔄');
     }
-    session.lapTimer.update(car.group.position, tm.now, tm.speedKmh / 3.6, tm.dt);
+    const lap = session.lapTimer;
+    lap.update(car.group.position, tm.now, tm.speedKmh / 3.6, tm.dt);
+    if (lap.started) this.sectors?.update(lap.fraction, lap.current);
+    const change = session.weather.consumeEvent();
+    if (change) this.hud.showToast(t(change === 'rain' ? 'weather_rain_start' : 'weather_rain_stop'));
     this.tracker.update(car, tm);
     this.stuckHint.update(tm);
     mode.update(tm);
@@ -444,6 +504,7 @@ export class Game implements ModeHost {
       nitroActive: car.nitroActive,
       dots,
       standings: mode.liveStandings(),
+      sectors: mode.showSectors && this.sectors ? this.sectors.splits : [],
     });
   }
 
@@ -452,6 +513,7 @@ export class Game implements ModeHost {
   private createMenu(): Menu {
     const menu = new Menu({
       onStart: (trackId, carId, mode, opts) => this.wipeTo(() => this.start({ trackId, carId, mode, opts })),
+      onStartRound: () => this.wipeTo(() => this.startRound()),
       onPlayCustom: (points) => this.playCustomTrack(points),
       onStartGhost: (trackId) => this.raceWorldRecordGhost(trackId),
       onBackdrop: (kind) => this.showBackdrop(kind),
@@ -466,11 +528,23 @@ export class Game implements ModeHost {
       onSettingsChanged: () => {
         this.audio.applyVolumes();
         this.pipeline.applyQuality();
+        this.fitMirror();
         this.input.applyControlScheme();
       },
     });
     menu.linkedTrack = trackFromCurrentUrl();
     return menu;
+  }
+
+  /** Seri berikutnya dari musim kejuaraan yang sedang berjalan. */
+  private startRound(): void {
+    const { season } = progress;
+    const round = season && nextRound(season);
+    if (!season || !round) return;
+    this.start({
+      trackId: round.trackId, carId: progress.car, mode: 'race', championship: true, gridSlot: playerGridSlot(season),
+      opts: { laps: ROUND_LAPS, difficulty: season.difficulty, quali: false, weather: round.weather },
+    });
   }
 
   private playCustomTrack(points: TrackPoints): void {
@@ -551,7 +625,7 @@ const IDLE_INPUT = (): InputState => ({ steer: 0, throttle: 0, brake: 0, handbra
 /** Balapan demo untuk latar menu: sirkuit & mobil acak, semuanya dikemudikan AI. */
 function createDemoRace(): RaceSession {
   const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
-  const session = new RaceSession({ def: pick(TRACKS), preset: equippedCar(pick(CARS).id), gridSlot: 0, bots: BOT_SKILLS });
+  const session = new RaceSession({ def: pick(TRACKS), preset: equippedCar(pick(CARS).id), gridSlot: 0, bots: BOT_SKILLS, weather: pick(['dry', 'dry', 'rain']) });
   session.engageAutopilot();
   session.setNameplatesVisible(false);
   return session;

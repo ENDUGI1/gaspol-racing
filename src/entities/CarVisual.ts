@@ -50,6 +50,7 @@ export class CarVisual {
   }
 
   setPaint(color: number): void { this.finish.setPaint(color); }
+  setMirror(view: THREE.Texture | null): void { this.cockpit.setMirror(view); }
   setNight(on: boolean): void { this.finish.setNight(on); }
 
   /** Terapkan pose hasil interpolasi fisika + animasi roda. */

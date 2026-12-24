@@ -8,8 +8,9 @@ import { Terrain } from './terrain';
 import { asphaltTexture, rubberTexture, wetRoughnessTexture } from './textures';
 import { TrackData, TRACK_SAMPLES as N, UP } from './TrackData';
 import { buildBarriers, buildCatchFence, buildCrowd, buildGantry, buildKitProps, NightLights, WALL_GAP } from './trackside';
-import type { TrackDef } from './tracks';
+import type { TrackDef, TrackTheme } from './tracks';
 import { buildVegetation } from './vegetation';
+import { roadWetness } from './worldClock';
 
 export type { Cone } from './obstacles';
 
@@ -100,12 +101,7 @@ function buildRoad(track: TrackData, scene: THREE.Scene): void {
   addSurface(scene, flatRibbon(track, { halfWidth: hw + WALL_GAP, y: 0.008, tiled: true }),
     layered(new THREE.MeshStandardMaterial({ color: theme.shoulder, map: asphalt, roughness: 1 }), 1));
 
-  addSurface(scene, flatRibbon(track, { halfWidth: hw, y: 0.02, tiled: true }), layered(new THREE.MeshStandardMaterial({
-    color: theme.road, map: asphalt,
-    roughness: theme.rain ? 1 : 0.88,
-    // Aspal basah: genangan mengilap memantulkan langit
-    ...(theme.rain ? { roughnessMap: wetRoughnessTexture(), envMapIntensity: 1.3 } : {}),
-  }), 2));
+  addSurface(scene, flatRibbon(track, { halfWidth: hw, y: 0.02, tiled: true }), layered(roadMaterial(theme), 2));
 
   addSurface(scene, flatRibbon(track, { halfWidth: 2.3, y: 0.024, offset: racingLine(track) }), layered(new THREE.MeshStandardMaterial({
     map: rubberTexture(), color: 0x08080a, transparent: true, opacity: theme.rain ? 0.2 : 0.42, depthWrite: false, roughness: 0.75,
@@ -121,6 +117,24 @@ function buildRoad(track: TrackData, scene: THREE.Scene): void {
   lines.push(...kerbStripes(track));
   addSurface(scene, mergeGeometries(lines),
     layered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: theme.rain ? 0.35 : 0.7 }), 4));
+}
+
+/** Aspal yang bisa basah: makin basah makin gelap, dan genangannya mengilap memantulkan langit. */
+function roadMaterial(theme: TrackTheme): THREE.Material {
+  const mat = new THREE.MeshStandardMaterial({
+    color: theme.road, map: asphaltTexture(), roughness: 0.88, roughnessMap: wetRoughnessTexture(),
+  });
+  const darken = theme.rain ? 0 : 0.42; // sirkuit hujan sudah memakai warna aspal gelap
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = roadWetness;
+    shader.uniforms.uDarken = { value: darken };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float uWet, uDarken;\nvoid main() {')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - uWet * uDarken;')
+      .replace('#include <roughnessmap_fragment>',
+        'float roughnessFactor = mix(roughness, texture2D(roughnessMap, vRoughnessMapUv).g, uWet);');
+  };
+  return mat;
 }
 
 /** Offset garis balap: bergeser ke sisi dalam tikungan, dihaluskan sepanjang lintasan. */

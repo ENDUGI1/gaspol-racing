@@ -14,6 +14,7 @@ export function driftGrade(score: number): string {
 /** Skor = slip × kecepatan × combo selama 2 menit; nabrak menghanguskan combo. */
 export class DriftMode extends BaseMode {
   readonly id = 'drift' as const;
+  readonly showSectors = false;
   private score = 0;
   private comboTime = 0;
   private idle = 0;

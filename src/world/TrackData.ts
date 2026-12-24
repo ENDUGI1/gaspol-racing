@@ -29,8 +29,12 @@ export class TrackData {
   /** Lingkaran yang sudah dipakai bangunan; vegetasi, kota & penonton menghindarinya. */
   occupied: { x: number; z: number; r: number }[] = [];
 
+  /** Cengkeraman aspal saat ini; turun saat hujan. */
+  grip: number;
+
   constructor(def: TrackDef) {
     this.def = def;
+    this.grip = def.theme.gripMul;
     const curve = new THREE.CatmullRomCurve3(
       def.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
       true,

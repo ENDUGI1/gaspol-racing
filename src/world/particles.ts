@@ -94,9 +94,9 @@ export class ParticlePool {
     });
     const points = new THREE.Points(this.geometry, material);
     points.frustumCulled = false;
-    const viewport = new THREE.Vector2();
+    const viewport = new THREE.Vector4();
     points.onBeforeRender = (renderer) => {
-      material.uniforms.uViewport.value = renderer.getDrawingBufferSize(viewport).y;
+      material.uniforms.uViewport.value = renderer.getCurrentViewport(viewport).w; // layar atau kaca spion
     };
     scene.add(points);
   }
@@ -136,6 +136,9 @@ export class ParticlePool {
 
 /** Hujan: garis-garis tipis yang miring melawan gerak kamera, dibungkus di kotak sekitar kamera. */
 export class Rain {
+  /** Derasnya hujan, 0..1. */
+  amount = 1;
+  private readonly lines: THREE.LineSegments;
   private readonly material: THREE.ShaderMaterial;
   private readonly lastCamera = new THREE.Vector3();
   private readonly drift = new THREE.Vector3();
@@ -157,12 +160,13 @@ export class Rain {
       uniforms: {
         uCenter: { value: new THREE.Vector3() },
         uFall: { value: 0 },
+        uAmount: { value: 1 },
         uStreak: { value: new THREE.Vector3(0, 0.8, 0) },
       },
       vertexShader: /* glsl */ `
         attribute float aEnd;
         uniform vec3 uCenter, uStreak;
-        uniform float uFall;
+        uniform float uFall, uAmount;
         varying float vAlpha;
         const vec3 BOX = vec3(46.0, 22.0, 46.0);
         void main() {
@@ -171,7 +175,8 @@ export class Rain {
           p = mod(p - uCenter, BOX) - BOX * 0.5 + uCenter;
           p += uStreak * aEnd;
           vec4 mv = viewMatrix * vec4(p, 1.0);
-          vAlpha = (0.12 + 0.3 * aEnd) * smoothstep(0.6, 3.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z);
+          // Gerimis = lebih sedikit garis, bukan garis yang lebih pudar
+          vAlpha = step(fract(position.x * 37.0 + position.z * 11.0), uAmount) * (0.12 + 0.3 * aEnd) * smoothstep(0.6, 3.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -182,13 +187,15 @@ export class Rain {
           #include <colorspace_fragment>
         }`,
     });
-    const lines = new THREE.LineSegments(geo, this.material);
-    lines.frustumCulled = false;
-    scene.add(lines);
+    this.lines = new THREE.LineSegments(geo, this.material);
+    this.lines.frustumCulled = false;
+    scene.add(this.lines);
   }
 
   update(dt: number, camera: THREE.Vector3): void {
+    this.lines.visible = this.amount > 0.01;
     const u = this.material.uniforms;
+    u.uAmount.value = this.amount;
     u.uFall.value += dt * 26;
     if (dt > 0) {
       const v = camera.clone().sub(this.lastCamera).divideScalar(dt);

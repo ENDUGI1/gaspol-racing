@@ -3,6 +3,7 @@ import type { Car } from '../../entities/Car';
 import { ParticlePool, Rain } from '../../world/particles';
 import { SkidMarks } from '../../world/skidmarks';
 import type { TrackTheme } from '../../world/tracks';
+import type { Weather } from '../../world/weather';
 
 const UP_SLOW = new THREE.Vector3(0, 0.9, 0);
 const DUST_COLOR = { park: 0x9a8a5c, beach: 0xe2c48e, mountain: 0x6f6249, city: 0x6b6d75 } as const;
@@ -19,7 +20,7 @@ export class VehicleFx {
   private readonly skids: SkidMarks;
   private readonly rain: Rain | null;
 
-  constructor(scene: THREE.Scene, theme: TrackTheme) {
+  constructor(scene: THREE.Scene, theme: TrackTheme, private readonly weather: Weather) {
     const dim = theme.night ? 0.28 : theme.rain ? 0.7 : 0.95;
     this.smoke = new ParticlePool(scene, {
       color: new THREE.Color(0.86, 0.87, 0.9).multiplyScalar(dim), opacity: 0.42, size: [0.7, 4.2], life: 1.5, count: 220,
@@ -33,11 +34,11 @@ export class VehicleFx {
     this.sparks = new ParticlePool(scene, {
       color: new THREE.Color(5, 2.2, 0.6), opacity: 1, size: [0.2, 0.06], life: 0.5, gravity: 9, additive: true, count: 90,
     });
-    this.spray = theme.rain
+    this.spray = weather.canRain
       ? new ParticlePool(scene, { color: 0xb8c4d0, opacity: 0.2, size: [0.5, 3.2], life: 0.7, count: 260 })
       : null;
     this.skids = new SkidMarks(scene);
-    this.rain = theme.rain ? new Rain(scene) : null;
+    this.rain = weather.canRain ? new Rain(scene) : null;
   }
 
   /** Semburan percikan di titik benturan. */
@@ -61,13 +62,16 @@ export class VehicleFx {
     if (state.onGrass && state.speedKmh > 25) this.trail(this.dust, player, dt * 34, 1.8);
     if (player.nitroActive || player.boostTime > 0) this.exhaust(player, velocity);
 
-    if (this.spray) {
+    if (this.spray && this.weather.wetness > 0.35) {
       for (const car of [player, ...rivals]) {
         if (car.speedKmh() > 45) this.trail(this.spray, car, dt * 38, 1.4);
       }
     }
     for (const pool of [this.smoke, this.dust, this.flame, this.sparks, this.spray]) pool?.update(dt);
-    this.rain?.update(dt, cameraPos);
+    if (this.rain) {
+      this.rain.amount = this.weather.rainfall;
+      this.rain.update(dt, cameraPos);
+    }
   }
 
   private trail(pool: ParticlePool, car: Car, chance: number, jitter: number): void {

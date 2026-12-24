@@ -38,7 +38,7 @@ const LANE_HOLD_S = 1.6;        // tahan jalur salip supaya tidak zig-zag
 function speedLimitAt(track: TrackData, i: number, skill: BotSkill): number {
   const n = track.samples.length;
   const spacing = track.lapLength / n;
-  const wet = track.def.theme.gripMul;
+  const wet = track.grip;
   // Aspal basah: tikungan lebih pelan (ban masih punya cadangan grip) & jarak rem lebih panjang
   const wetFactor = 0.75 + 0.25 * wet;
   const grip = skill.grip * wetFactor;

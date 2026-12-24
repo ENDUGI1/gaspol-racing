@@ -10,6 +10,7 @@ import { unlockAchievement } from '../../data/achievements';
 import { dailySeed, todayStr, getDailyChallenge } from '../../data/daily';
 import { settings } from '../../data/settings';
 import { medalTargets } from '../../world/TrackData';
+import { TRACKS } from '../../world/tracks';
 import { DEV } from '../../core/constants';
 import { submitTime, leaderboardAvailable } from '../../services/leaderboard';
 import { formatShort } from '../../core/format';
@@ -65,12 +66,17 @@ export class TimeTrialMode extends BaseMode {
   }
 
   private saveRecord(record: TrackProgress, ms: number): void {
+    if (record.bestMs) { // lap pertama otomatis "rekor": belum pantas dirayakan
+      this.session.celebrate(6);
+      this.host.audio.fanfare();
+    }
     record.bestMs = ms;
     record.ghost = this.recorder.stop();
     this.ghost?.dispose(this.session.scene);
     this.ghost = new GhostPlayer(this.session.scene, record.ghost);
     this.host.hud.showToast(`⭐ ${t('new_record')} ${formatShort(ms)}`);
-    if (leaderboardAvailable() && !DEV) { // sesi dev/autopilot jangan mengotori papan skor global
+    const official = TRACKS.some((d) => d.id === this.request.trackId); // papan global hanya untuk sirkuit asli arah normal
+    if (leaderboardAvailable() && !DEV && official) { // sesi dev/autopilot jangan mengotori papan skor global
       void submitTime(this.request.trackId, settings.playerName || 'Racer', ms, record.ghost).catch(() => {});
     }
   }

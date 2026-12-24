@@ -2,7 +2,7 @@ import { BaseMode, LapDelta, type ModeHost, type SessionNeeds } from './GameMode
 import { BOT_SKILLS, type BotSkill } from '../../entities/Bot';
 import { DEFAULT_RACE_OPTS, type RaceOpts, type RaceRequest, type Standing } from '../types';
 import { BOT_NAMES, DIFFICULTY_SPEED } from '../../core/constants';
-import { stats, markStatsDirty } from '../../data/progress';
+import { stats, markStatsDirty, recordDuels } from '../../data/progress';
 import { unlockAchievement } from '../../data/achievements';
 import { settings } from '../../data/settings';
 import { t } from '../../core/i18n';
@@ -82,13 +82,7 @@ export class RaceVsAiMode extends BaseMode {
     const standings = this.standings();
     const playerWon = standings[0]?.you === true;
 
-    stats.racesFinished++;
-    if (playerWon) {
-      stats.racesWon++;
-      if (this.opts.difficulty === 'hard') stats.winsHard++;
-      unlockAchievement('race_win');
-    }
-    markStatsDirty();
+    this.onStandings(standings);
 
     this.host.finish(t('finish'), {
       mode: 'race',
@@ -98,7 +92,21 @@ export class RaceVsAiMode extends BaseMode {
       medal: null,
       standings,
       playerWon,
+      championship: this.request.championship,
     }, 1800);
+  }
+
+  /** Catat hasil akhir ke statistik; turunan bisa menambah pencatatannya sendiri. */
+  protected onStandings(standings: Standing[]): void {
+    stats.racesFinished++;
+    if (standings[0].you) {
+      stats.racesWon++;
+      if (this.opts.difficulty === 'hard') stats.winsHard++;
+      unlockAchievement('race_win');
+      if (this.session.weather.wetness > 0.6) unlockAchievement('rain_win');
+    }
+    recordDuels(standings.map((s) => s.id));
+    markStatsDirty();
   }
 
   private recordBotFinishers(): void {
@@ -115,19 +123,19 @@ export class RaceVsAiMode extends BaseMode {
     this.recordBotFinishers(); // tangkap bot yang finis di frame yang sama
     const elapsed = this.now - this.startedAt;
     const entries = [
-      { name: settings.playerName || t('you'), you: true, ms: elapsed, lapsBehind: 0 },
+      { id: 'you', name: settings.playerName || t('you'), you: true, ms: elapsed, lapsBehind: 0 },
       ...this.session.bots.map((bot, i) => {
         const done = Math.max(0.05, bot.totalProgress());
         const remaining = Math.max(0, this.opts.laps - done);
         const finished = this.botFinishMs.get(i);
         return {
-          name: BOT_NAMES[i], you: false,
+          id: `bot${i}`, name: BOT_NAMES[i], you: false,
           ms: finished ?? elapsed * (1 + remaining / done),
           lapsBehind: finished === undefined ? Math.floor(remaining) : 0,
         };
       }),
     ].sort((a, b) => a.ms - b.ms);
     const winner = entries[0].ms;
-    return entries.map((e, i) => ({ name: e.name, you: e.you, gap: { ms: i === 0 ? e.ms : e.ms - winner, laps: e.lapsBehind } }));
+    return entries.map((e, i) => ({ id: e.id, name: e.name, you: e.you, gap: { ms: i === 0 ? e.ms : e.ms - winner, laps: e.lapsBehind } }));
   }
 }

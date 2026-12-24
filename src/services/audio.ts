@@ -14,6 +14,7 @@ export class GameAudio {
   private engineOsc2!: OscillatorNode;
   private engineFilter!: BiquadFilterNode;
   private screechGain!: GainNode;
+  private rainGain!: GainNode;
   muted = false;
 
   /** Harus dipanggil dari gesture user (klik/ketuk) */
@@ -74,6 +75,15 @@ export class GameAudio {
     noise.connect(bp);
     bp.connect(this.screechGain);
     this.screechGain.connect(this.sfxBus);
+    // --- Hujan: noise yang sama tanpa nada rendah ---
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'highpass';
+    rainFilter.frequency.value = 1500;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+    noise.connect(rainFilter);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.sfxBus);
     noise.start();
 
     this.startMusic();
@@ -179,6 +189,36 @@ export class GameAudio {
     this.screechGain.gain.setTargetAtTime(intensity * 0.12, this.ctx.currentTime, 0.05);
   }
 
+  /** Derasnya hujan 0..1 */
+  setRain(amount: number) {
+    if (!this.ctx) return;
+    this.rainGain.gain.setTargetAtTime(amount * 0.035, this.ctx.currentTime, 0.4);
+  }
+
+  /** Fanfare kemenangan: tiga nada naik lalu akor panjang. */
+  fanfare() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const notes: [freq: number, at: number, dur: number][] = [
+      [523.25, 0, 0.16], [659.25, 0.16, 0.16], [783.99, 0.32, 0.16],
+      [1046.5, 0.5, 1.1], [783.99, 0.5, 1.1], [659.25, 0.5, 1.1],
+    ];
+    for (const [freq, at, dur] of notes) {
+      const t = ctx.currentTime + at;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.13, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(this.sfxBus);
+      osc.start(t);
+      osc.stop(t + dur);
+    }
+  }
+
   /** Bungkam semua suara mengemudi (dipanggil saat pause/menu/foto mode) */
   silenceDriving() {
     if (!this.ctx) return;
@@ -186,6 +226,7 @@ export class GameAudio {
     this.engineGain.gain.cancelScheduledValues(t);
     this.engineGain.gain.setTargetAtTime(0, t, 0.07);
     this.screechGain.gain.setTargetAtTime(0, t, 0.07);
+    this.rainGain.gain.setTargetAtTime(0, t, 0.07);
     this.oppGain?.gain.setTargetAtTime(0, t, 0.07);
   }
 

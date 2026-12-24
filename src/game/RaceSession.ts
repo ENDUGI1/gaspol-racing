@@ -6,9 +6,12 @@ import { Bot, BOT_SKILLS, type BotSkill } from '../entities/Bot';
 import { createTrack, type Cone } from '../world/trackBuilder';
 import type { TrackData } from '../world/TrackData';
 import type { TrackDef, TrackTheme } from '../world/tracks';
-import { buildEnvironmentScene, buildSky } from '../world/sky';
+import { Atmosphere } from '../world/atmosphere';
+import { Confetti } from '../world/confetti';
+import { rainyTheme, Weather, type WeatherPlan } from '../world/weather';
+import { buildEnvironmentScene } from '../world/sky';
 import { nameplateTexture } from '../world/textures';
-import { worldTime } from '../world/worldClock';
+import { roadWetness, worldTime } from '../world/worldClock';
 import type { NightLights } from '../world/trackside';
 import { disposeGeometries, type SceneLook } from './RenderPipeline';
 import type { InputState } from '../ui/input';
@@ -23,9 +26,13 @@ export interface SessionSpec {
   /** Posisi grid pemain; undefined = mulai di garis start biasa. */
   gridSlot?: number;
   bots: BotSkill[];
+  /** Diabaikan di sirkuit yang memang selalu hujan. */
+  weather?: WeatherPlan;
 }
 
-const SUN_DISTANCE = 90;
+const HEADLIGHT_POWER = 130;
+/** Diredupkan saat disorot kamera TV: pantulannya di aspal basah menyilaukan lensa. */
+const HEADLIGHT_POWER_ON_TV = 14;
 
 /**
  * Dunia satu balapan: scene, fisika, sirkuit, mobil pemain, bot, efek.
@@ -40,8 +47,14 @@ export class RaceSession {
   readonly lapTimer: LapTimer;
   readonly fx: VehicleFx;
 
-  private readonly sun: THREE.DirectionalLight;
-  private readonly sunOffset: THREE.Vector3;
+  readonly weather: Weather;
+
+  private readonly atmosphere: Atmosphere;
+  private readonly dryTheme: TrackTheme;
+  private readonly wetTheme: TrackTheme;
+  private readonly headlight: THREE.SpotLight | null;
+  private confetti: Confetti | null = null;
+  private lampsOn = false;
   private readonly nightLights: NightLights | null;
   private readonly cones: Cone[];
   /** Pemain di indeks 0, lalu bot. */
@@ -55,12 +68,12 @@ export class RaceSession {
     const theme = spec.def.theme;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_DT;
-    this.scene = createScene(theme);
-    this.sun = createSun(theme);
-    this.sunOffset = new THREE.Vector3(...theme.sun.dir).normalize().multiplyScalar(SUN_DISTANCE);
-    this.scene.add(this.sun, this.sun.target, buildSky(theme));
-
+    this.dryTheme = theme;
+    this.wetTheme = rainyTheme(theme);
+    this.weather = new Weather(theme.rain ? 'rain' : spec.weather ?? 'dry');
     const detailed = settings.quality === 'high';
+    this.scene = new THREE.Scene(); // cahaya sekitar datang dari environment map langit (RenderPipeline.attach)
+    this.atmosphere = new Atmosphere(this.scene, theme, this.wetTheme, detailed);
     const built = createTrack(this.world, this.scene, spec.def, detailed);
     this.track = built.track;
     this.cones = built.cones;
@@ -68,7 +81,8 @@ export class RaceSession {
 
     const spawn = spec.gridSlot !== undefined ? this.track.gridSlot(spec.gridSlot) : undefined;
     this.car = new Car(this.world, this.scene, this.track, spec.preset, spawn);
-    if (theme.night || theme.rain) addHeadlight(this.car);
+    // Lampu dipasang sejak awal walau belum menyala: menambah lampu di tengah balapan memaksa kompilasi ulang shader
+    this.headlight = theme.night || this.weather.canRain ? addHeadlight(this.car) : null;
 
     const freeSlots = [0, 1, 2, 3].filter((s) => s !== spec.gridSlot);
     spec.bots.forEach((skill, i) => {
@@ -79,27 +93,33 @@ export class RaceSession {
     });
 
     this.cars = [this.car, ...this.bots.map((b) => b.car)];
-    if (theme.night || theme.rain) this.cars.forEach((c) => c.visual.setNight(true));
     this.lapTimer = new LapTimer(this.track);
-    this.fx = new VehicleFx(this.scene, theme);
+    this.fx = new VehicleFx(this.scene, theme, this.weather);
+    this.applyWeather();
   }
 
   /** Resep pencahayaan sirkuit ini untuk RenderPipeline. */
   get look(): SceneLook {
-    const { theme } = this.track.def;
+    const theme = this.weather.plan === 'rain' ? this.wetTheme : this.dryTheme;
     return { exposure: theme.exposure, ambient: theme.ambient, buildEnvironment: () => buildEnvironmentScene(theme) };
   }
 
   /** AI mengambil alih mobil pemain (setelah finis, atau demo di menu). */
   engageAutopilot(): void {
     this.autopilot ??= new Bot(this.car, this.track, BOT_SKILLS[1]);
+    this.applyWeather();
   }
 
   setNameplatesVisible(on: boolean): void {
     for (const plate of this.nameplates) plate.visible = on;
   }
 
-  get gripMul(): number { return this.track.def.theme.gripMul; }
+  /** Pesta konfeti di sekitar mobil pemain. */
+  celebrate(seconds: number): void {
+    this.confetti ??= new Confetti(this.scene);
+    this.confetti.play(seconds);
+  }
+
   get slipstream(): boolean { return this.playerSlipstream; }
 
   playerOnGrass(): boolean { return !this.track.isOnRoad(this.car.group.position); }
@@ -121,7 +141,7 @@ export class RaceSession {
   simulate(dt: number, readInput: () => InputState, botsRacing: boolean): void {
     const slip = this.computeSlipstream();
     this.playerSlipstream = slip[0];
-    const playerSurface: Surface = { onGrass: this.playerOnGrass(), gripMul: this.gripMul, slipstream: slip[0] };
+    const playerSurface: Surface = { onGrass: this.playerOnGrass(), gripMul: this.track.grip, slipstream: slip[0] };
     const playerProgress = this.playerProgress();
 
     this.accumulator += dt;
@@ -134,7 +154,7 @@ export class RaceSession {
       this.bots.forEach((bot, i) => {
         const surface: Surface = {
           onGrass: !this.track.isOnRoad(bot.car.group.position),
-          gripMul: this.gripMul,
+          gripMul: this.track.grip,
           slipstream: slip[i + 1],
         };
         bot.update(FIXED_DT, surface, botsRacing, playerProgress, this.cars);
@@ -154,13 +174,29 @@ export class RaceSession {
   /** Majukan jam dunia (awan, ombak, angin) dan geser matahari + lampu mengikuti titik fokus. */
   updateWorld(dt: number, focus: THREE.Vector3 = this.car.group.position): void {
     worldTime.value += dt;
-    this.sun.position.copy(focus).add(this.sunOffset);
-    this.sun.target.position.copy(focus);
+    this.weather.update(dt);
+    if (this.weather.plan === 'dynamic') this.applyWeather();
+    this.atmosphere.follow(focus);
+    this.confetti?.update(dt, focus);
     this.nightLights?.update(focus);
     this.bots.forEach((bot, i) => {
       const d = bot.car.group.position.distanceTo(focus);
       this.nameplates[i].material.opacity = THREE.MathUtils.smoothstep(d, 4, 9) * (1 - THREE.MathUtils.smoothstep(d, 45, 70));
     });
+  }
+
+  /** Terapkan cuaca saat ini ke langit, aspal, cengkeraman, dan lampu mobil. */
+  private applyWeather(): void {
+    const { rainfall, wetness } = this.weather;
+    const night = this.dryTheme.night === true;
+    this.atmosphere.setOvercast(rainfall);
+    roadWetness.value = wetness;
+    this.track.grip = THREE.MathUtils.lerp(this.dryTheme.gripMul, this.wetTheme.gripMul, wetness);
+    const headlightPower = this.autopilot ? HEADLIGHT_POWER_ON_TV : HEADLIGHT_POWER;
+    if (this.headlight) this.headlight.intensity = headlightPower * (night ? 1 : rainfall);
+    const lampsOn = night || rainfall > 0.3;
+    if (lampsOn !== this.lampsOn) this.cars.forEach((c) => c.visual.setNight(lampsOn));
+    this.lampsOn = lampsOn;
   }
 
   dispose(): void {
@@ -200,23 +236,6 @@ export class RaceSession {
   }
 }
 
-function createScene(theme: TrackTheme): THREE.Scene {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(theme.sky.horizon); // tertutup kubah langit; cadangan saja
-  scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
-  return scene; // cahaya sekitar datang dari environment map langit (lihat RenderPipeline.attach)
-}
-
-function createSun(theme: TrackTheme): THREE.DirectionalLight {
-  const sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
-  sun.castShadow = settings.quality === 'high';
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.08;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 240 });
-  return sun;
-}
-
 /** Pelat nama melayang di atas mobil lawan. */
 function addNameplate(car: Car, name: string, color: number): THREE.Sprite {
   const accent = `#${color.toString(16).padStart(6, '0')}`;
@@ -230,11 +249,12 @@ function addNameplate(car: Car, name: string, color: number): THREE.Sprite {
 }
 
 /** Lampu depan fungsional (malam & hujan, hanya mobil pemain demi performa). */
-function addHeadlight(car: Car): void {
-  const head = new THREE.SpotLight(0xfff3d0, 130, 70, 0.62, 1, 1.05);
+function addHeadlight(car: Car): THREE.SpotLight {
+  const head = new THREE.SpotLight(0xfff3d0, HEADLIGHT_POWER, 70, 0.62, 1, 1.05);
   head.position.set(0, 0.55, 1.6);
   const target = new THREE.Object3D();
   target.position.set(0, -0.6, 26);
   car.group.add(head, target);
   head.target = target;
+  return head;
 }

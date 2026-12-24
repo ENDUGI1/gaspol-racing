@@ -173,11 +173,22 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Penyok tanpa sobekan** — bodi terdorong ke dalam di titik benturan
 - [x] **Offline sungguhan** — model 3D ikut di-precache; library dipisah dari kode game
 
+## 👑 v0.8 — Alasan Buat Terus Main
+
+- [x] **Mode Kejuaraan** — 5 seri, poin, grid terbalik, kalender, podium + konfeti; musim tersimpan
+- [x] **Cuaca dinamis** — cerah / berubah / hujan; aspal basah & kering bertahap, AI ikut menyesuaikan
+- [x] **Sirkuit terbalik** — 4 tata letak tambahan dengan rekor & ghost sendiri
+- [x] **Waktu sektor** S1/S2/S3 dengan warna ala F1
+- [x] **Spion kokpit sungguhan** (kualitas Tinggi)
+- [x] **Perayaan** — konfeti & fanfare saat menang atau memecahkan rekor
+- [x] **Rekor lawan rival**, gelar juara, dan 2 achievement baru
+- [x] Tombol ULANGI memakai pengaturan balapan yang sama
+
 ### Kandidat berikutnya
+- [ ] Izinkan `malam` & sirkuit terbalik di tabel leaderboard global (sekarang ditolak database)
 - [ ] Rekam ulang `public/gameplay.gif` dengan grafis baru
 - [ ] Elevasi lintasan (tanjakan & turunan)
-- [ ] Spion kokpit yang benar-benar memantulkan lawan di belakang
 
 ---
 
-**Status:** v0.7 ✅. Riwayat sebelumnya ada di log git.
+**Status:** v0.8 ✅. Riwayat sebelumnya ada di log git.

@@ -1,4 +1,4 @@
-import { TRACKS } from '../world/tracks';
+import { findTrack, reverseTrack, TRACKS } from '../world/tracks';
 import { medalTargets, trackDataOf } from '../world/TrackData';
 import { CARS } from '../entities/carPresets';
 import { formatTime, escapeHtml } from '../core/format';
@@ -10,18 +10,25 @@ import { settings, saveSettings } from '../data/settings';
 import { progress, saveProgress, stats } from '../data/progress';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { careerState } from '../data/career';
+import { CALENDAR, driverName, nextRound, ROUND_LAPS, seasonTable, startSeason, type Season } from '../data/championship';
+import { BOT_NAMES } from '../core/constants';
 import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
+import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
 import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing } from '../game/types';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
 
+export type MenuBackdrop = 'race' | 'garage' | 'podium';
+
 export interface MenuCallbacks {
   onStart: (trackId: string, carId: string, mode: RaceMode, opts?: RaceOpts) => void;
+  /** Balap seri berikutnya di musim kejuaraan. */
+  onStartRound: () => void;
   onStartGhost: (trackId: string) => void;
   onPlayCustom: (points: TrackPoints) => void;
   /** Ganti pemandangan di balik menu utama. */
-  onBackdrop: (kind: 'race' | 'garage') => void;
+  onBackdrop: (kind: MenuBackdrop) => void;
   onPreviewCar: (carId: string) => void;
   onPhoto: () => void;
   onEditButtons: () => void;
@@ -76,6 +83,7 @@ export class Menu {
       </div>
       <nav class="modes">
         ${modeRow('race', t('play_race'), t('desc_race'))}
+        ${modeRow('championship', t('play_championship'), t('desc_championship'))}
         ${modeRow('trial', t('play_timetrial'), t('desc_trial'))}
         ${modeRow('drift', t('play_drift'), t('desc_drift'))}
         ${modeRow('rush', t('play_rush'), t('desc_rush'))}
@@ -94,6 +102,7 @@ export class Menu {
     this.bind({
       trial: () => this.showTracks('trial'),
       race: () => this.showTracks('race'),
+      championship: () => this.showSeason(),
       drift: () => this.showTracks('drift'),
       rush: () => this.showTracks('rush'),
       custom: () => { if (this.linkedTrack) this.cb.onPlayCustom(this.linkedTrack); },
@@ -109,8 +118,11 @@ export class Menu {
   /** Titik sirkuit dari URL ?track= (di-set main saat boot) */
   linkedTrack: TrackPoints | null = null;
 
+  private reversed = false;
+
   showTracks(mode: RaceMode) {
-    const cards = TRACKS.map((def) => {
+    const cards = TRACKS.map((original) => {
+      const def = this.reversed ? reverseTrack(original) : original;
       const tp = progress.tracks[def.id] ?? {};
       const targets = medalTargets(trackDataOf(def));
       const info = mode === 'drift'
@@ -123,41 +135,48 @@ export class Menu {
         <button class="card track biome-${def.theme.biome}" data-track="${def.id}">
           ${trackOutline(def)}
           <b>${def.name}</b>
-          <span>${t('track_' + def.id)}</span>
+          <span>${t('track_' + original.id)}</span>
           ${info}
         </button>`;
     }).join('');
     this.show(`
       <h2>${t('pick_track')}</h2>
+      <div class="tabs">
+        <button class="tab ${this.reversed ? '' : 'on'}" data-act="normal">${t('dir_normal')}</button>
+        <button class="tab ${this.reversed ? 'on' : ''}" data-act="reversed">${t('dir_reversed')}</button>
+      </div>
       <div class="cards">${cards}</div>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
-    `);
+    `, `tracks-${mode}`);
     this.el.querySelectorAll<HTMLElement>('[data-track]').forEach((b) =>
       b.addEventListener('click', () => {
         if (mode === 'race') this.showRaceSetup(b.dataset.track!);
         else this.cb.onStart(b.dataset.track!, progress.car, mode);
       })
     );
-    this.bind({ back: () => this.showMain() });
+    const face = (reversed: boolean) => () => {
+      this.reversed = reversed;
+      this.showTracks(mode);
+    };
+    this.bind({ back: () => this.showMain(), normal: face(false), reversed: face(true) });
   }
 
   /** Layar pengaturan balapan: jumlah lap, kesulitan AI, kualifikasi */
-  private raceOpts: RaceOpts = { laps: 3, difficulty: 'med', quali: false };
+  private raceOpts: RaceOpts = { laps: 3, difficulty: 'med', quali: false, weather: 'dry' };
 
   showRaceSetup(trackId: string) {
     const o = this.raceOpts;
-    const pill = (group: string, val: string, label: string, on: boolean) =>
-      `<button class="tab ${on ? 'on' : ''}" data-pill="${group}:${val}">${label}</button>`;
+    const alwaysRains = findTrack(trackId).theme.rain === true;
     this.show(`
       <h2>${t('setup_title')}</h2>
       <h3>${t('setup_laps')}</h3>
       <div class="tabs">${[1, 3, 5].map((n) => pill('laps', String(n), `${n} Lap`, o.laps === n)).join('')}</div>
       <h3>${t('setup_diff')}</h3>
       <div class="tabs">
-        ${pill('diff', 'easy', t('diff_easy'), o.difficulty === 'easy')}
-        ${pill('diff', 'med', t('diff_med'), o.difficulty === 'med')}
-        ${pill('diff', 'hard', t('diff_hard'), o.difficulty === 'hard')}
+        ${DIFFICULTIES.map((d) => pill('diff', d, t('diff_' + d), o.difficulty === d)).join('')}
       </div>
+      ${alwaysRains ? '' : `<h3>${t('setup_weather')}</h3>
+      <div class="tabs">${WEATHERS.map((w) => pill('weather', w, t('weather_' + w), o.weather === w)).join('')}</div>`}
       <h3>${t('setup_quali')}</h3>
       <div class="tabs">
         ${pill('quali', '1', '✔', o.quali)}
@@ -166,18 +185,70 @@ export class Menu {
       <button class="mbtn primary" data-act="go">${t('setup_go')}</button>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
     `, 'setup');
-    this.el.querySelectorAll<HTMLElement>('[data-pill]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const [group, val] = b.dataset.pill!.split(':');
-        if (group === 'laps') o.laps = parseInt(val);
-        if (group === 'diff') o.difficulty = val as Difficulty;
-        if (group === 'quali') o.quali = val === '1';
-        this.showRaceSetup(trackId);
-      })
-    );
+    this.bindPills((group, val) => {
+      if (group === 'laps') o.laps = parseInt(val);
+      if (group === 'diff') o.difficulty = val as Difficulty;
+      if (group === 'weather') o.weather = val as WeatherPlan;
+      if (group === 'quali') o.quali = val === '1';
+      this.showRaceSetup(trackId);
+    });
     this.bind({
       go: () => this.cb.onStart(trackId, progress.car, 'race', { ...o }),
       back: () => this.showTracks('race'),
+    });
+  }
+
+  /** Kejuaraan: atur musim baru, lanjutkan seri berikutnya, atau rayakan juaranya. */
+  showSeason() {
+    const { season } = progress;
+    if (!season) return this.showSeasonSetup();
+    const over = !nextRound(season);
+    this.cb.onBackdrop(over ? 'podium' : 'race');
+    const table = seasonTable(season);
+    const n = String(season.results.length + 1);
+    this.show(`
+      <h2>${t('play_championship')}</h2>
+      ${over
+        ? `<div class="winbadge">🏆 ${t('season_champion', { name: escapeHtml(table[0].name) })}</div>`
+        : `<div class="daily">${t('season_resume', { n, total: String(CALENDAR.length) })} · ${t('diff_' + season.difficulty)}</div>`}
+      <h3>${t('season_table')}</h3>
+      <table class="lb">${table.map((r, i) => `<tr class="${r.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(r.name)}</td>
+        <td>${r.gained ? `<small>+${r.gained}</small> ` : ''}${r.points} ${t('points_short')}</td></tr>`).join('')}</table>
+      ${over ? '' : `<button class="mbtn primary" data-act="race">${t('season_next', { n })}</button>`}
+      ${calendarTable(season)}
+      <button class="mbtn ${over ? 'primary' : ''}" data-act="fresh">${t('season_new')}</button>
+      <button class="mbtn" data-act="back">← ${t('back')}</button>
+    `);
+    this.bind({
+      race: () => this.cb.onStartRound(),
+      fresh: () => this.showSeasonSetup(),
+      back: () => this.showMain(),
+    });
+  }
+
+  private seasonDifficulty: Difficulty = 'med';
+
+  private showSeasonSetup() {
+    this.cb.onBackdrop('race');
+    this.show(`
+      <h2>${t('season_new')}</h2>
+      <div class="daily">${t('season_intro')}</div>
+      ${calendarTable({ difficulty: this.seasonDifficulty, results: [] })}
+      <h3>${t('setup_diff')}</h3>
+      <div class="tabs">${DIFFICULTIES.map((d) => pill('diff', d, t('diff_' + d), this.seasonDifficulty === d)).join('')}</div>
+      <button class="mbtn primary" data-act="go">${t('season_start')}</button>
+      <button class="mbtn" data-act="back">← ${t('back')}</button>
+    `, 'season-setup');
+    this.bindPills((_, val) => {
+      this.seasonDifficulty = val as Difficulty;
+      this.showSeasonSetup();
+    });
+    this.bind({
+      go: () => {
+        startSeason(this.seasonDifficulty);
+        this.cb.onStartRound();
+      },
+      back: () => this.showMain(),
     });
   }
 
@@ -380,7 +451,12 @@ export class Menu {
       [t('stat_playtime'), `${Math.floor(stats.playMs / 3600000)}j ${Math.floor((stats.playMs % 3600000) / 60000)}m`],
       [t('stat_topspeed'), `${Math.round(stats.topSpeedKmh)} km/h`],
       [t('stat_races_won'), String(stats.racesWon)],
+      [t('stat_titles'), String(stats.titles)],
     ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    const duels = BOT_NAMES.map((name, i) => {
+      const duel = stats.duels[`bot${i}`];
+      return duel ? `<tr><td>${name}</td><td></td><td>${duel.won} - ${duel.lost}</td></tr>` : '';
+    }).join('');
     const achs = ACHIEVEMENTS.map((a) => {
       const has = progress.achievements.includes(a.id);
       return `<div class="ach ${has ? 'on' : ''}" title="${t('ach_' + a.id)}">${a.icon}<span>${t('ach_' + a.id)}</span></div>`;
@@ -388,6 +464,7 @@ export class Menu {
     this.show(`
       <h2>${t('statistics')}</h2>
       <table class="lb">${rows}</table>
+      ${duels ? `<h3>${t('stat_duels')}</h3><table class="lb">${duels}</table>` : ''}
       <h3>${t('achievements_title')} (${progress.achievements.length}/${ACHIEVEMENTS.length})</h3>
       <div class="achs">${achs}</div>
       <button class="mbtn" data-act="back">← ${t('back')}</button>
@@ -396,7 +473,7 @@ export class Menu {
   }
 
   showResults(d: ResultData) {
-    const def = TRACKS.find((x) => x.id === d.trackId)!;
+    const def = findTrack(d.trackId);
     let body = '';
     if (d.mode === 'drift') {
       body = `
@@ -427,12 +504,15 @@ export class Menu {
       ${d.medal ? `<div class="medal">${MEDAL_ICON[d.medal]}</div>` : ''}
       ${body}
       <div class="mrow">
-        <button class="mbtn primary" data-act="retry">🔁 ${t('retry')}</button>
-        <button class="mbtn" data-act="menu">🏠 ${t('to_menu')}</button>
+        ${d.championship
+          ? `<button class="mbtn primary" data-act="season">${t('season_continue')}</button>`
+          : `<button class="mbtn primary" data-act="retry">🔁 ${t('retry')}</button>
+             <button class="mbtn" data-act="menu">🏠 ${t('to_menu')}</button>`}
       </div>
     `);
     this.bind({
-      retry: () => this.cb.onStart(d.trackId, progress.car, d.mode),
+      retry: () => this.cb.onStart(d.trackId, progress.car, d.mode, d.mode === 'race' ? { ...this.raceOpts } : undefined),
+      season: () => { this.cb.onQuit(); this.showSeason(); },
       menu: () => { this.cb.onQuit(); this.showMain(); },
     });
   }
@@ -451,12 +531,38 @@ export class Menu {
     });
   }
 
+  private bindPills(onPick: (group: string, value: string) => void) {
+    this.el.querySelectorAll<HTMLElement>('[data-pill]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [group, value] = b.dataset.pill!.split(':');
+        onPick(group, value);
+      })
+    );
+  }
+
   private bind(actions: Record<string, () => void>) {
     this.el.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       const act = b.dataset.act!;
       if (actions[act]) b.addEventListener('click', actions[act]);
     });
   }
+}
+
+const DIFFICULTIES: Difficulty[] = ['easy', 'med', 'hard'];
+const WEATHERS: WeatherPlan[] = ['dry', 'dynamic', 'rain'];
+const WEATHER_ICON: Record<WeatherPlan, string> = { dry: '☀️', dynamic: '🌦️', rain: '🌧️' };
+
+const pill = (group: string, val: string, label: string, on: boolean) =>
+  `<button class="tab ${on ? 'on' : ''}" data-pill="${group}:${val}">${label}</button>`;
+
+/** Kalender musim: seri yang sudah lewat menampilkan pemenangnya. */
+function calendarTable(season: Season): string {
+  return `<table class="lb">${CALENDAR.map((round, i) => {
+    const winner = season.results[i]?.[0];
+    const next = i === season.results.length && i > 0;
+    return `<tr class="${next ? 'me' : ''}"><td>${i + 1}</td><td>${WEATHER_ICON[round.weather]} ${findTrack(round.trackId).name}</td>
+      <td>${winner ? `🥇 ${escapeHtml(driverName(winner))}` : `${ROUND_LAPS} ${t('lap')}`}</td></tr>`;
+  }).join('')}</table>`;
 }
 
 /** Pemenang: waktu total. Lainnya: selisih ke pemenang. */

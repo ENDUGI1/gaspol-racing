@@ -93,6 +93,21 @@ function skyMesh(theme: TrackTheme, ground: THREE.Color, disc: boolean): THREE.M
   return mesh;
 }
 
+/** Geser warna & tutupan awan sebuah kubah langit di antara dua suasana (k = 0..1). */
+export function blendSky(sky: THREE.Mesh, a: TrackTheme, b: TrackTheme, k: number): void {
+  const { uniforms } = sky.material as THREE.ShaderMaterial;
+  const mix = (name: string, from: number, to: number) =>
+    (uniforms[name].value as THREE.Color).set(from).lerp(scratch.set(to), k);
+  mix('uTop', a.sky.top, b.sky.top);
+  mix('uHorizon', a.sky.horizon, b.sky.horizon);
+  mix('uGround', a.sky.horizon, b.sky.horizon);
+  mix('uCloudLight', a.sky.cloudLight, b.sky.cloudLight);
+  mix('uCloudShade', a.sky.cloudShade, b.sky.cloudShade);
+  mix('uSunColor', a.sun.color, b.sun.color);
+  uniforms.uClouds.value = a.sky.clouds + (b.sky.clouds - a.sky.clouds) * k;
+}
+const scratch = new THREE.Color();
+
 /** Langit yang terlihat pemain. Di bawah horizon warnanya sama dengan kabut. */
 export function buildSky(theme: TrackTheme): THREE.Mesh {
   return skyMesh(theme, new THREE.Color(theme.sky.horizon), true);

@@ -1,10 +1,11 @@
 import type { GhostData } from '../data/progress';
 import type { TrackDef } from '../world/tracks';
+import type { WeatherPlan } from '../world/weather';
 
 export type RaceMode = 'trial' | 'race' | 'drift' | 'rush';
 export type Difficulty = 'easy' | 'med' | 'hard';
 
-export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean }
+export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean; weather?: WeatherPlan }
 
 export const DEFAULT_RACE_OPTS: RaceOpts = { laps: 3, difficulty: 'med', quali: false };
 
@@ -20,9 +21,13 @@ export interface RaceRequest {
   customDef?: TrackDef;
   /** Posisi start hasil kualifikasi (0 = pole). */
   gridSlot?: number;
+  /** Balapan ini satu seri dari musim kejuaraan yang sedang berjalan. */
+  championship?: boolean;
 }
 
 export interface Standing {
+  /** 'you' atau 'bot0'..'bot2'. */
+  id: string;
   name: string;
   you: boolean;
   /** Pemenang: `ms` = waktu total. Lainnya: selisih ke pemenang; `laps` > 0 kalau tertinggal lap penuh. */
@@ -37,6 +42,7 @@ export interface ResultData {
   medal: 'gold' | 'silver' | 'bronze' | null;
   standings?: Standing[];
   playerWon?: boolean;
+  championship?: boolean;
   driftScore?: number;
   driftGrade?: string;
   driftBest?: number;
