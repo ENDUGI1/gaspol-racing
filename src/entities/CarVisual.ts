@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { CarPreset } from './carPresets';
-import { CAR_TUNING } from './carTuning';
-import { CAR_FLOOR_Y, getCarModel, type CarModel } from '../world/models';
-import { contactShadowTexture } from '../world/textures';
+import { CAR_FLOOR_Y, CAR_TUNING } from './carTuning';
+import { contactShadowTexture, liveryTexture } from '../world/textures';
+import { carBody, type CarBody } from './body';
 import { Cockpit } from './Cockpit';
-import { dressCar, type CarFinish } from './carPaint';
+import { createFinish, type CarFinish } from './carPaint';
 
 const W = CAR_TUNING.wheel;
+// Seberapa condong bodi per m/s² (rad)
+const ROLL = 0.0024;
+const PITCH = 0.0022;
+const MAX_LEAN = 0.075;
 
 /** Data per-frame yang dibutuhkan tampilan dari sisi fisika. */
 export interface CarPose {
@@ -16,10 +20,13 @@ export interface CarPose {
   forwardSpeed: number;
   suspensionLength: (wheel: number) => number;
   braking: boolean;
+  /** Percepatan (m/s²) ke kiri & ke depan: membuat bodi oleng dan mengangguk. */
+  accelLeft: number;
+  accelForward: number;
 }
 
 /**
- * Semua yang terlihat dari sebuah mobil: bodi (model 3D atau prosedural),
+ * Semua yang terlihat dari sebuah mobil: bodi yang condong mengikuti gaya,
  * roda yang berputar & belok, interior kokpit, lampu rem, dan penyok.
  * Tidak tahu apa-apa soal fisika — hanya menerima pose tiap frame.
  */
@@ -28,10 +35,12 @@ export class CarVisual {
 
   private wheelHolders: THREE.Object3D[] = [];
   private wheelSpinners: THREE.Object3D[] = [];
-  private modelWheels: { pivot: THREE.Object3D; isFront: boolean }[] = [];
-  private exteriorParts: THREE.Object3D[] = []; // disembunyikan di kamera kokpit
+  /** Bodi di atas suspensi; disembunyikan di kamera kokpit. */
+  private readonly shell = new THREE.Group();
+  private hubLift = 0;
   private readonly cockpit: Cockpit;
-  private finish!: CarFinish;
+  private readonly finish: CarFinish;
+  private readonly exhaust: THREE.Vector3;
   private brakeGlow = 0;
 
   private bodyMesh: THREE.Mesh | null = null;
@@ -39,14 +48,21 @@ export class CarVisual {
   private damageLevel = 0;
 
   constructor(preset: CarPreset) {
-    const model = preset.modelUrl ? getCarModel(preset.modelUrl) : undefined;
-    if (model) this.buildFromModel(model);
-    else this.buildProcedural();
-    this.finish = dressCar(this.group, preset.color);
+    this.finish = createFinish(preset.color, preset.accent, liveryTexture(preset.livery, preset.accent));
+    const body = carBody(preset.body);
+    this.exhaust = body.exhaust;
+    this.buildBody(body);
+    this.buildWheels(body);
     this.cockpit = new Cockpit(preset.color);
     this.cockpit.group.visible = false;
     this.group.add(this.cockpit.group);
     this.buildContactShadow();
+  }
+
+  /** Ujung knalpot di dunia; side = 1 kiri, -1 kanan. */
+  exhaustWorld(side: 1 | -1): THREE.Vector3 {
+    const { x, y, z } = this.exhaust;
+    return this.group.localToWorld(new THREE.Vector3(x * side, y + CAR_FLOOR_Y, z));
   }
 
   setPaint(color: number): void { this.finish.setPaint(color); }
@@ -60,16 +76,16 @@ export class CarVisual {
 
     const spin = (pose.forwardSpeed / W.radius) * dt;
     for (let i = 0; i < this.wheelHolders.length; i++) {
-      const targetY = W.y - pose.suspensionLength(i);
+      const targetY = W.y - pose.suspensionLength(i) + this.hubLift;
       // Redam gerak visual roda biar nggak ikut bergetar
       this.wheelHolders[i].position.y += (targetY - this.wheelHolders[i].position.y) * Math.min(1, dt * 20);
       if (i < 2) this.wheelHolders[i].rotation.y = pose.steer;
       this.wheelSpinners[i].rotation.x += spin;
     }
-    for (const w of this.modelWheels) {
-      w.pivot.rotation.x += spin;
-      if (w.isFront) w.pivot.rotation.y = pose.steer;
-    }
+    const lean = 1 - Math.exp(-9 * dt);
+    const limit = (v: number) => THREE.MathUtils.clamp(v, -MAX_LEAN, MAX_LEAN);
+    this.shell.rotation.z += (limit(pose.accelLeft * ROLL) - this.shell.rotation.z) * lean;
+    this.shell.rotation.x += (limit(-pose.accelForward * PITCH) - this.shell.rotation.x) * lean;
     if (this.cockpit.group.visible) this.cockpit.update(pose.steer, pose.forwardSpeed);
 
     this.brakeGlow += ((pose.braking ? 1 : 0) - this.brakeGlow) * Math.min(1, dt * 18);
@@ -78,7 +94,7 @@ export class CarVisual {
 
   /** Kamera kokpit: sembunyikan bodi luar, tampilkan dashboard + setir. */
   setFirstPerson(on: boolean): void {
-    for (const part of this.exteriorParts) part.visible = !on;
+    this.shell.visible = !on;
     this.cockpit.group.visible = on;
   }
 
@@ -121,46 +137,39 @@ export class CarVisual {
 
   // ---------- Pembangun ----------
 
-  private buildFromModel(model: CarModel): void {
-    const inst = model.template.clone();
-    this.group.add(inst);
-    this.exteriorParts.push(inst);
-
-    // Pivot roda sudah di pusat roda; order YXZ = belok (Y) lalu putar (X)
-    for (const w of model.wheelNames) {
-      const pivot = inst.getObjectByName(w.name);
-      if (!pivot) continue;
-      pivot.rotation.order = 'YXZ';
-      this.modelWheels.push({ pivot, isFront: w.isFront });
+  private buildBody({ parts }: CarBody): void {
+    for (const [role, geometry] of parts) {
+      const mesh = new THREE.Mesh(role === 'paint' ? geometry.clone() : geometry, this.finish.material(role));
+      mesh.castShadow = role !== 'livery';
+      this.shell.add(mesh);
+      if (role !== 'paint') continue;
+      // Bodi cat punya geometri sendiri: penyok satu mobil tidak menular ke kembarannya
+      this.bodyMesh = mesh;
+      this.bodyOrig = new Float32Array(mesh.geometry.getAttribute('position').array);
     }
-
-    // Mesh terbesar selain roda = bodi; clone geometrinya supaya penyok per-mobil
-    let biggest: THREE.Mesh | null = null;
-    let bestCount = -1;
-    inst.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || /wheel/i.test(m.name)) return;
-      const count = m.geometry.getAttribute('position').count;
-      if (count > bestCount) { bestCount = count; biggest = m; }
-    });
-    if (biggest) {
-      const body = biggest as THREE.Mesh;
-      body.geometry = body.geometry.clone();
-      this.bodyMesh = body;
-      this.bodyOrig = new Float32Array(body.geometry.getAttribute('position').array);
-    }
-
-    if (!hasTailLights(inst)) this.addRainLight(inst);
-    if (!model.hasWheels) this.buildProceduralWheels();
+    this.shell.position.y = CAR_FLOOR_Y;
+    this.group.add(this.shell);
   }
 
-  /** Mobil formula tidak punya lampu belakang di modelnya: pasang satu lampu hujan di buritan. */
-  private addRainLight(model: THREE.Object3D): void {
-    const box = new THREE.Box3().setFromObject(model);
-    const light = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.05), namedMaterial('TailLights'));
-    light.position.set(0, box.min.y + (box.max.y - box.min.y) * 0.42, box.min.z - 0.01);
-    this.group.add(light);
-    this.exteriorParts.push(light);
+  private buildWheels({ frontWheel, rearWheel, wheelRadius }: CarBody): void {
+    this.hubLift = wheelRadius - W.radius;
+    for (const [x, z] of [[-W.x, W.z], [W.x, W.z], [-W.x, -W.z], [W.x, -W.z]]) {
+      const holder = new THREE.Object3D();
+      holder.position.set(x, CAR_FLOOR_Y + wheelRadius, z);
+      const spinner = new THREE.Object3D();
+      const face = new THREE.Object3D();
+      face.rotation.y = x < 0 ? Math.PI : 0; // sisi velg selalu menghadap keluar
+      for (const [role, geometry] of z > 0 ? frontWheel : rearWheel) {
+        const mesh = new THREE.Mesh(geometry, this.finish.material(role));
+        mesh.castShadow = role === 'rubber';
+        face.add(mesh);
+      }
+      spinner.add(face);
+      holder.add(spinner);
+      this.group.add(holder);
+      this.wheelHolders.push(holder);
+      this.wheelSpinners.push(spinner);
+    }
   }
 
   /** Bayangan lembut di kolong: membuat mobil terasa menapak walau shadow map mati. */
@@ -175,94 +184,4 @@ export class CarVisual {
     shadow.position.y = CAR_FLOOR_Y + 0.03;
     this.group.add(shadow);
   }
-
-  private buildProcedural(): void {
-    const bodyMat = namedMaterial('Orange');
-    const glassMat = namedMaterial('Windows');
-    const darkMat = namedMaterial('Black');
-    const headMat = namedMaterial('Headlights');
-    const tailMat = namedMaterial('TailLights');
-
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8, 3, 2, 4), bodyMat);
-    lower.position.y = -0.1;
-    lower.castShadow = true;
-    this.bodyMesh = lower;
-    this.bodyOrig = new Float32Array(lower.geometry.getAttribute('position').array);
-
-    // Kabin meruncing ke atas (taper manual pada vertex atas)
-    const cabinGeo = new THREE.BoxGeometry(1.5, 0.55, 1.9);
-    const posAttr = cabinGeo.getAttribute('position');
-    for (let i = 0; i < posAttr.count; i++) {
-      if (posAttr.getY(i) > 0) {
-        posAttr.setX(i, posAttr.getX(i) * 0.72);
-        posAttr.setZ(i, posAttr.getZ(i) * 0.72 - 0.12);
-      }
-    }
-    cabinGeo.computeVertexNormals();
-    const cabin = new THREE.Mesh(cabinGeo, glassMat);
-    cabin.position.set(0, 0.4, -0.25);
-    cabin.castShadow = true;
-
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.45), darkMat);
-    wing.position.set(0, 0.42, -1.72);
-    wing.castShadow = true;
-    const posts = [-0.6, 0.6].map((sx) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), darkMat);
-      post.position.set(sx, 0.25, -1.72);
-      return post;
-    });
-    const bumpers = [1.85, -1.85].map((sz) => {
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.2, 0.3), darkMat);
-      bumper.position.set(0, -0.28, sz);
-      return bumper;
-    });
-    const lights = [-0.55, 0.55].flatMap((sx) => {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.13, 0.06), headMat);
-      head.position.set(sx, 0.02, 1.91);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.11, 0.06), tailMat);
-      tail.position.set(sx, 0.05, -1.91);
-      return [head, tail];
-    });
-
-    // Bodi bawah tetap terlihat dari kokpit (lantai mobil); sisanya "eksterior"
-    this.group.add(lower, cabin, wing, ...posts, ...bumpers, ...lights);
-    this.exteriorParts.push(cabin, wing, ...posts);
-    this.buildProceduralWheels();
-  }
-
-  private buildProceduralWheels(): void {
-    const darkMat = namedMaterial('Black');
-    const silverMat = namedMaterial('Grey');
-    const tireGeo = new THREE.CylinderGeometry(W.radius, W.radius, W.width, 20).rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, W.width + 0.03, 12).rotateZ(Math.PI / 2);
-    const positions = [[-W.x, W.z], [W.x, W.z], [-W.x, -W.z], [W.x, -W.z]];
-    for (const [x, z] of positions) {
-      const holder = new THREE.Object3D();
-      holder.position.set(x, W.y, z);
-      const spinner = new THREE.Object3D();
-      const tire = new THREE.Mesh(tireGeo, darkMat);
-      tire.castShadow = true;
-      spinner.add(tire, new THREE.Mesh(hubGeo, silverMat));
-      holder.add(spinner);
-      this.group.add(holder);
-      this.wheelHolders.push(holder);
-      this.wheelSpinners.push(spinner);
-    }
-  }
-}
-
-/** Penanda peran material; dressCar menggantinya dengan material PBR sesuai namanya. */
-function namedMaterial(name: string): THREE.Material {
-  const mat = new THREE.MeshBasicMaterial();
-  mat.name = name;
-  return mat;
-}
-
-function hasTailLights(model: THREE.Object3D): boolean {
-  let found = false;
-  model.traverse((o) => {
-    const m = (o as THREE.Mesh).material;
-    if (m && (Array.isArray(m) ? m : [m]).some((x) => x.name === 'TailLights')) found = true;
-  });
-  return found;
 }

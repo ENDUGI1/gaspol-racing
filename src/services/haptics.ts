@@ -10,7 +10,7 @@ type DualRumble = {
  */
 export function haptic(durationMs: number, strong = 0.6, weak = 0.3): void {
   if (settings.reduceFx) return;
-  navigator.vibrate?.(Math.round(durationMs * strong));
+  if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(Math.round(durationMs * strong));
   const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
   for (const pad of pads) {
     const actuator = (pad as (Gamepad & { vibrationActuator?: DualRumble }) | null)?.vibrationActuator;

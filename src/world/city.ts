@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { TrackData } from './TrackData';
 import { mulberry32 } from './rng';
-import { adAtlasTexture, AD_ROWS } from './textures';
+import { adAtlasTexture, AD_ROWS, SPONSOR_ROWS } from './textures';
 
 const NEON = [0x25e6ff, 0xff2bd0, 0xffa726, 0x7c5cff];
 
@@ -97,7 +97,7 @@ function buildSigns(track: TrackData, buildings: { x: number; z: number; w: numb
     const alongX = Math.abs(dx) > Math.abs(dz);
     const width = Math.min(alongX ? b.d : b.w, 13) * 0.92;
     const geo = new THREE.PlaneGeometry(width, width / 5);
-    const row = Math.floor(rng() * (AD_ROWS - 1));
+    const row = Math.floor(rng() * SPONSOR_ROWS);
     const uv = geo.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / AD_ROWS);
     const sign = new THREE.Mesh(geo, mat);

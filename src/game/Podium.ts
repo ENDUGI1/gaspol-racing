@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CarVisual } from '../entities/CarVisual';
 import type { CarPreset } from '../entities/carPresets';
 import { Confetti } from '../world/confetti';
-import { CAR_FLOOR_Y } from '../world/models';
+import type { Dock } from '../ui/menu';
+import { CAR_FLOOR_Y } from '../entities/carTuning';
 import { nameplateTexture } from '../world/textures';
 import { disposeGeometries } from './RenderPipeline';
 import { buildStudio, STUDIO_LOOK, type MenuStage } from './studio';
@@ -11,7 +12,7 @@ export interface PodiumEntry { name: string; preset: CarPreset }
 
 /** Posisi x dan tinggi panggung untuk juara 1, 2, 3. */
 const STEPS: [x: number, height: number, color: number][] = [
-  [0, 1.15, 0xffd166],
+  [0, 1.15, 0xffc21a],
   [-3.9, 0.75, 0xc8d0da],
   [3.9, 0.45, 0xc98850],
 ];
@@ -31,11 +32,11 @@ export class Podium implements MenuStage {
     this.confetti = new Confetti(this.scene, 420);
   }
 
-  update(dt: number, panelWidth: number): void {
+  update(dt: number, panel: Dock): void {
     this.time += dt;
     this.confetti.update(dt, new THREE.Vector3());
     const portrait = window.innerHeight > window.innerWidth;
-    const freeAspect = (window.innerWidth - (portrait ? 0 : panelWidth)) / window.innerHeight;
+    const freeAspect = (window.innerWidth - (portrait ? 0 : panel.width)) / window.innerHeight;
     const dist = Math.max(9, HALF_SPAN / (Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * freeAspect));
     const sway = Math.sin(this.time * 0.25) * 0.28;
     this.camera.fov = FOV;

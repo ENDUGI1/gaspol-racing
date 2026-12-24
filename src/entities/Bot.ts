@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Car, Surface } from './Car';
 import type { TrackData } from '../world/TrackData';
 import type { InputState } from '../ui/input';
+import { CAR_TUNING } from './carTuning';
 import { LapTimer } from '../world/LapTimer';
 
 export interface BotSkill {
@@ -9,24 +10,25 @@ export interface BotSkill {
   topSpeed: number;
   /** Percepatan menyamping yang berani diambil di tikungan (m/s²) — makin besar makin nekat. */
   grip: number;
-  /** Seberapa jauh ke depan titik bidik setir (sampel lintasan). */
-  lookahead: number;
 }
 
-// Kecepatan puncak 26–32 m/s (~94–115 km/h). Grip dikalibrasi dari pengukuran:
-// fisika mobil sanggup ~15 m/s² menyamping di aspal kering.
+// Grip dikalibrasi dari pengukuran (__lab): setir penuh = ~20 m/s² menyamping di aspal kering.
 export const BOT_SKILLS: BotSkill[] = [
-  { topSpeed: 26, grip: 13, lookahead: 12 },   // Rio: hati-hati
-  { topSpeed: 29, grip: 14.8, lookahead: 13 }, // Sena: seimbang
-  { topSpeed: 32, grip: 16.5, lookahead: 14 }, // Dika: agresif
+  { topSpeed: 32, grip: 12.5 }, // Rio: hati-hati
+  { topSpeed: 36, grip: 14.5 }, // Sena: seimbang
+  { topSpeed: 40, grip: 16 }, // Dika: agresif
 ];
 
-const BRAKE_DECEL = 7.5;       // m/s² yang bisa dicapai rem mobil
+const LINE_CUT = 0.95;          // jalur balap lebih pendek & landai dari garis tengah
+const BRAKE_DECEL = 11;       // m/s² yang bisa dicapai rem mobil
 const PROFILE_HORIZON = 60;    // sampel ke depan untuk antisipasi tikungan (~70 m)
 const CURVATURE_SPAN = 8;      // TrackData.curvatureAt mengukur beda arah dalam ±4 sampel
 const STALL_WINDOW_S = 2.5;
 const STALL_MIN_ADVANCE_M = 4;
-const CROSS_TRACK_GAIN = 0.09; // setir per meter menyimpang dari jalur target
+const CROSS_TRACK_GAIN = 0.05; // setir per meter menyimpang dari jalur target
+const PURSUIT_GAIN = 1.25;
+const LOOK_BASE_M = 5;         // jarak titik bidik setir: dasar + sekian detik ke depan
+const LOOK_SECONDS = 0.42;
 const OVERTAKE_LANE_M = 3;      // geser jalur sejauh ini untuk menyalip
 const LANE_HOLD_S = 1.6;        // tahan jalur salip supaya tidak zig-zag
 
@@ -38,11 +40,9 @@ const LANE_HOLD_S = 1.6;        // tahan jalur salip supaya tidak zig-zag
 function speedLimitAt(track: TrackData, i: number, skill: BotSkill): number {
   const n = track.samples.length;
   const spacing = track.lapLength / n;
-  const wet = track.grip;
-  // Aspal basah: tikungan lebih pelan (ban masih punya cadangan grip) & jarak rem lebih panjang
-  const wetFactor = 0.75 + 0.25 * wet;
-  const grip = skill.grip * wetFactor;
-  const decel = BRAKE_DECEL * wetFactor;
+  // Aspal basah: cengkeraman menikung & rem turun bersama-sama
+  const grip = skill.grip * track.grip;
+  const decel = BRAKE_DECEL * track.grip;
   let limit = skill.topSpeed;
   for (let k = 0; k < PROFILE_HORIZON; k += 2) {
     const angle = Math.abs(track.curvatureAt((i + k) % n));
@@ -55,13 +55,20 @@ function speedLimitAt(track: TrackData, i: number, skill: BotSkill): number {
   return limit;
 }
 
-/** Perkiraan waktu lap bot (ms) — dipakai kualifikasi untuk menentukan grid. */
+/** Perkiraan waktu lap (ms) dari profil kecepatan + akselerasi mobil — untuk kualifikasi & medali. */
 export function estimateLapMs(track: TrackData, skill: BotSkill): number {
   const n = track.samples.length;
   const spacing = track.lapLength / n;
+  let speed = skill.topSpeed * 0.6;
   let seconds = 0;
-  for (let i = 0; i < n; i++) seconds += spacing / Math.max(4, speedLimitAt(track, i, skill));
-  return seconds * 1000 * 1.1; // +10%: percepatan tidak instan
+  // Putaran pertama hanya mencari kecepatan saat melintasi garis start
+  for (let k = 0; k < n * 2; k++) {
+    const pull = CAR_TUNING.acceleration * 0.72 * Math.max(0, 1 - (speed / CAR_TUNING.maxSpeed) ** 2);
+    speed = Math.min(speedLimitAt(track, k % n, skill), Math.sqrt(speed * speed + 2 * pull * spacing));
+    speed = Math.max(4, speed);
+    if (k >= n) seconds += spacing / speed;
+  }
+  return seconds * 1000 * LINE_CUT;
 }
 
 /**
@@ -122,7 +129,8 @@ export class Bot {
     const speed = this.car.forwardSpeed();
 
     // Pure pursuit: bidik titik di depan (sedikit lebih jauh saat kencang)...
-    const look = this.skill.lookahead + Math.floor(Math.max(0, speed) * 0.25);
+    const lookM = LOOK_BASE_M + Math.max(0, speed) * LOOK_SECONDS;
+    const look = Math.round((lookM / this.track.lapLength) * n);
     const aimIdx = (i + look) % n;
     const aimTan = this.track.tangents[aimIdx];
     const aimCenter = this.track.samples[aimIdx];
@@ -132,13 +140,15 @@ export class Bot {
     const dz = aim.z - p.z;
     const headingError = Math.atan2(f.z * dx - f.x * dz, f.x * dx + f.z * dz);
 
+    const curvature = (PURSUIT_GAIN * 2 * Math.sin(headingError)) / Math.max(1, Math.hypot(dx, dz));
+
     // ...plus koreksi cross-track (ala Stanley): tarik ke jalur target, supaya
     // tidak memotong tikungan tajam lalu menabrak dinding dalam
     const crossTrack = this.leftOffset() - this.lane;
 
     const target = speedLimitAt(this.track, i, this.skill) * rubberBand;
     return {
-      steer: THREE.MathUtils.clamp(headingError * 2.4 - crossTrack * CROSS_TRACK_GAIN, -1, 1),
+      steer: THREE.MathUtils.clamp(this.car.steerFor(curvature, this.track.grip) - crossTrack * CROSS_TRACK_GAIN, -1, 1),
       throttle: speed < target ? 1 : 0,
       brake: speed > target + 1.5 ? 0.9 : 0,
       handbrake: false,

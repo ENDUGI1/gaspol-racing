@@ -1,14 +1,26 @@
+import type { BodyId } from './body';
+
 // Data mobil yang bisa dipilih di garasi + mobil yang dipakai bot AI.
-// Semua mobil pemain terbuka sejak awal.
+// Semua mobil pemain terbuka sejak awal, dan semuanya dibangun dari kode (lihat body/).
+
+export interface Livery { number: string; tag: string }
 
 export interface CarPreset {
   id: string;
   name: string;
+  body: BodyId;
   color: number;
+  /** Warna strip & sayap. */
+  accent: number;
+  livery: Livery;
+  /** Plat nomor di garasi. */
+  plate?: string;
   engineMul: number;
   gripMul: number;
-  /** Model 3D (OBJ/GLB). Tanpa ini, atau kalau gagal termuat, dipakai mobil prosedural. */
-  modelUrl?: string;
+  /** Pengali kecepatan puncak. */
+  speedMul?: number;
+  /** Seberapa lebar mobil mengayun saat drift. */
+  driftMul?: number;
   /** Karakter suara mesin (1 = normal). */
   pitch?: number;
   /** Offroad: hampir tidak kena penalti rumput. */
@@ -16,17 +28,32 @@ export interface CarPreset {
 }
 
 export const CARS: CarPreset[] = [
-  { id: 'merah', name: 'Garuda GT', color: 0xd01f1f, engineMul: 1.0, gripMul: 1.0, modelUrl: '/models/cars/SportsCar.obj', pitch: 1.0 },
-  { id: 'biru', name: 'Bandit Drift', color: 0x1f57d6, engineMul: 1.12, gripMul: 0.85, modelUrl: '/models/cars/SportsCar2.obj', pitch: 1.05 },
-  { id: 'kuning', name: 'Lebah Grip', color: 0xf5b800, engineMul: 0.92, gripMul: 1.15, modelUrl: '/models/cars/Taxi.obj', pitch: 0.95 },
-  { id: 'hyper', name: 'Hyper F1', color: 0xff6a13, engineMul: 1.3, gripMul: 0.88, modelUrl: '/models/kit/raceCarRed.glb', pitch: 1.22 },
-  { id: 'offroad', name: 'Rajawali 4x4', color: 0x1f9d55, engineMul: 0.95, gripMul: 1.05, modelUrl: '/models/cars/SUV.obj', pitch: 0.85, grassImmune: true },
+  {
+    id: 'merah', name: 'Garuda GT', body: 'garuda', color: 0xd01f1f, accent: 0xf4f1e8, livery: { number: '17', tag: 'GARUDA' }, plate: 'B 17 GRD',
+    engineMul: 1, gripMul: 1, pitch: 1,
+  },
+  {
+    id: 'biru', name: 'Bandit Drift', body: 'bandit', color: 0x1f57d6, accent: 0xff4f9a, livery: { number: '86', tag: 'BANDIT' }, plate: 'D 86 RFT',
+    engineMul: 1.08, gripMul: 0.92, speedMul: 0.98, driftMul: 1.25, pitch: 1.05,
+  },
+  {
+    id: 'kuning', name: 'Lebah Grip', body: 'lebah', color: 0xf5b800, accent: 0x17171a, livery: { number: '08', tag: 'LEBAH' }, plate: 'L 8 BAH',
+    engineMul: 0.98, gripMul: 1.15, speedMul: 0.95, driftMul: 0.82, pitch: 0.95,
+  },
+  {
+    id: 'hyper', name: 'Hyper F1', body: 'hyper', color: 0xff6a13, accent: 0x1b2350, livery: { number: '1', tag: 'HYPER' }, plate: 'B 1 GAS',
+    engineMul: 1.22, gripMul: 0.95, speedMul: 1.08, driftMul: 0.78, pitch: 1.22,
+  },
+  {
+    id: 'offroad', name: 'Rajawali 4x4', body: 'rajawali', color: 0x1f9d55, accent: 0xff8a1f, livery: { number: '44', tag: 'RAJAWALI' }, plate: 'N 44 RJW',
+    engineMul: 0.95, gripMul: 1, speedMul: 0.94, driftMul: 1.08, pitch: 0.85, grassImmune: true,
+  },
 ];
 
 export const BOT_PRESETS: CarPreset[] = [
-  { id: 'bot-cop', name: 'Polisi', color: 0xf2f2ee, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/Cop.obj' },
-  { id: 'bot-n1', name: 'Warga 1', color: 0x6b2fb8, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar1.obj' },
-  { id: 'bot-n2', name: 'Warga 2', color: 0x0fa3b1, engineMul: 1, gripMul: 1, modelUrl: '/models/cars/NormalCar2.obj' },
+  { id: 'bot-patroli', name: 'Patroli', body: 'patroli', color: 0xf2f2ee, accent: 0x1c2a5e, livery: { number: '110', tag: 'PATROLI' }, engineMul: 1, gripMul: 1 },
+  { id: 'bot-angkot', name: 'Angkot 07', body: 'angkot', color: 0x2f9e6e, accent: 0xffd23f, livery: { number: '07', tag: 'BLOK M' }, engineMul: 1, gripMul: 1 },
+  { id: 'bot-badak', name: 'Badak V8', body: 'badak', color: 0x6b2fb8, accent: 0xf4f1e8, livery: { number: '99', tag: 'BADAK' }, engineMul: 1, gripMul: 1 },
 ];
 
 export function findCar(id: string): CarPreset {

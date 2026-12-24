@@ -3,6 +3,16 @@ import { settings } from '../data/settings';
 /** ±6% variasi pitch: suara yang diulang persis terdengar murahan (efek senapan mesin). */
 const pitchVariance = () => 1 + (Math.random() - 0.5) * 0.12;
 
+/** Jenis gelombang, kelipatan nada dasar, dan volume tiap suara penyusun mesin. */
+const ENGINE_VOICES: readonly [OscillatorType, number, number][] = [
+  ['sawtooth', 1, 0.42], ['sawtooth', 1.007, 0.34], ['square', 0.5, 0.3], ['triangle', 1.5, 0.2],
+];
+
+function saturationCurve(drive: number): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(257);
+  return curve.map((_, i) => Math.tanh((i / 128 - 1) * drive));
+}
+
 // Semua suara disintesis WebAudio — tanpa file aset.
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -10,11 +20,12 @@ export class GameAudio {
   private sfxBus!: GainNode;
   private musicGain!: GainNode;
   private engineGain!: GainNode;
-  private engineOsc!: OscillatorNode;
-  private engineOsc2!: OscillatorNode;
+  private engineVoices: { osc: OscillatorNode; ratio: number }[] = [];
   private engineFilter!: BiquadFilterNode;
   private screechGain!: GainNode;
   private rainGain!: GainNode;
+  private windGain!: GainNode;
+  private nitroGain!: GainNode;
   muted = false;
 
   /** Harus dipanggil dari gesture user (klik/ketuk) */
@@ -35,29 +46,28 @@ export class GameAudio {
     this.musicGain.connect(this.master);
     this.applyVolumes();
 
-    // --- Mesin: dua osilator + lowpass, pitch mengikuti RPM gearbox ---
+    // --- Mesin: empat osilator sedikit fals satu sama lain -> distorsi -> lowpass ---
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
     this.engineFilter = ctx.createBiquadFilter();
     this.engineFilter.type = 'lowpass';
     this.engineFilter.frequency.value = 400;
-
-    this.engineOsc = ctx.createOscillator();
-    this.engineOsc.type = 'sawtooth';
-    this.engineOsc.frequency.value = 60;
-    this.engineOsc2 = ctx.createOscillator();
-    this.engineOsc2.type = 'square';
-    this.engineOsc2.frequency.value = 30;
-
-    const oscMix = ctx.createGain();
-    oscMix.gain.value = 0.6;
-    this.engineOsc.connect(oscMix);
-    this.engineOsc2.connect(oscMix);
-    oscMix.connect(this.engineFilter);
-    this.engineFilter.connect(this.engineGain);
-    this.engineGain.connect(this.sfxBus);
-    this.engineOsc.start();
-    this.engineOsc2.start();
+    this.engineFilter.Q.value = 2.2;
+    const growl = ctx.createWaveShaper();
+    growl.curve = saturationCurve(2.6);
+    const mix = ctx.createGain();
+    mix.gain.value = 0.9;
+    for (const [type, ratio, level] of ENGINE_VOICES) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = 60 * ratio;
+      const gain = ctx.createGain();
+      gain.gain.value = level;
+      osc.connect(gain).connect(mix);
+      osc.start();
+      this.engineVoices.push({ osc, ratio });
+    }
+    mix.connect(growl).connect(this.engineFilter).connect(this.engineGain).connect(this.sfxBus);
 
     // --- Ban berdecit: white noise -> bandpass ---
     const noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -84,9 +94,24 @@ export class GameAudio {
     noise.connect(rainFilter);
     rainFilter.connect(this.rainGain);
     this.rainGain.connect(this.sfxBus);
+    // --- Angin & semburan nitro: noise yang sama, warna berbeda ---
+    this.windGain = this.noiseLayer(noise, 'lowpass', 520, 0.5);
+    this.nitroGain = this.noiseLayer(noise, 'bandpass', 1900, 0.7);
     noise.start();
 
     this.startMusic();
+  }
+
+  private noiseLayer(source: AudioNode, type: BiquadFilterType, frequency: number, q: number): GainNode {
+    const ctx = this.ctx!;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = frequency;
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(filter).connect(gain).connect(this.sfxBus);
+    return gain;
   }
 
   applyVolumes() {
@@ -146,12 +171,20 @@ export class GameAudio {
   updateEngine(rpm: number, throttle: number, nitro: boolean, pitch = 1) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const freq = (62 + rpm * 118 + (nitro ? 28 : 0)) * pitch;
-    this.engineOsc.frequency.setTargetAtTime(freq, t, 0.06);
-    this.engineOsc2.frequency.setTargetAtTime(freq / 2, t, 0.06);
-    this.engineFilter.frequency.setTargetAtTime((320 + rpm * 950 + (nitro ? 500 : 0)) * pitch, t, 0.08);
-    const vol = 0.03 + rpm * 0.05 + throttle * 0.02 + (nitro ? 0.02 : 0);
-    this.engineGain.gain.setTargetAtTime(vol, t, 0.08);
+    const freq = (54 + rpm * 132 + (nitro ? 22 : 0)) * pitch;
+    for (const { osc, ratio } of this.engineVoices) osc.frequency.setTargetAtTime(freq * ratio, t, 0.035);
+    // Gas dibuka = suara terbuka; gas dilepas = menggumam
+    this.engineFilter.frequency.setTargetAtTime((260 + rpm * 900 + throttle * 700 + (nitro ? 600 : 0)) * pitch, t, 0.06);
+    const vol = 0.022 + rpm * 0.026 + throttle * 0.022 + (nitro ? 0.012 : 0);
+    this.engineGain.gain.setTargetAtTime(vol, t, 0.06);
+  }
+
+  /** Deru angin mengikuti kecepatan (0..1) dan semburan nitro. */
+  setRush(speed: number, nitro: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.windGain.gain.setTargetAtTime(0.11 * Math.min(1.3, speed) ** 2, t, 0.15);
+    this.nitroGain.gain.setTargetAtTime(nitro ? 0.075 : 0, t, nitro ? 0.04 : 0.18);
   }
 
   private oppOsc: OscillatorNode | null = null;
@@ -228,6 +261,7 @@ export class GameAudio {
     this.screechGain.gain.setTargetAtTime(0, t, 0.07);
     this.rainGain.gain.setTargetAtTime(0, t, 0.07);
     this.oppGain?.gain.setTargetAtTime(0, t, 0.07);
+    this.setRush(0, false);
   }
 
   /** Suara tabrakan: burst noise pendek */

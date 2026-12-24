@@ -1,5 +1,6 @@
 import { TRACKS } from '../world/tracks';
-import { medalTargets, trackDataOf } from '../world/TrackData';
+import { trackDataOf } from '../world/TrackData';
+import { medalTargets } from './medals';
 import type { TrackDef } from '../world/tracks';
 
 // ---------- Daily challenge ----------

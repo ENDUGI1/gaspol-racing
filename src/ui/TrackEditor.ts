@@ -100,7 +100,7 @@ export class TrackEditor {
       ctx.stroke();
       ctx.setLineDash([]);
     };
-    stroke(((HW + 2.5) * 2) / SCALE, this.tooClose ? 'rgba(255,68,56,.45)' : 'rgba(210,59,59,.30)'); // zona dinding
+    stroke(((HW + 2.5) * 2) / SCALE, this.tooClose ? 'rgba(232,53,42,.55)' : 'rgba(232,53,42,.32)'); // zona dinding
     stroke((HW * 2) / SCALE, '#3a3a40');         // aspal
     stroke(1.2, 'rgba(255,255,255,.8)', [6, 6]); // garis tengah
 
@@ -108,7 +108,7 @@ export class TrackEditor {
     const a = path[0];
     const b = path[2] ?? path[1];
     ctx.save();
-    ctx.fillStyle = '#7ae582';
+    ctx.fillStyle = '#7df0a8';
     ctx.translate(a[0], a[1]);
     ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
     ctx.beginPath();
@@ -132,9 +132,9 @@ export class TrackEditor {
 
   private drawControlPoints(): void {
     const ctx = this.ctx;
-    ctx.font = '11px sans-serif';
+    ctx.font = '700 13px Overpass, sans-serif';
     this.points.forEach(([x, y], i) => {
-      ctx.fillStyle = i === 0 ? '#7ae582' : '#ffd166';
+      ctx.fillStyle = i === 0 ? '#7df0a8' : '#ffc21a';
       ctx.beginPath();
       ctx.arc(x, y, 6, 0, Math.PI * 2);
       ctx.fill();

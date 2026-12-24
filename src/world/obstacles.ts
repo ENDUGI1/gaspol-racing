@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { fitScale, kitModel } from './models';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { trafficCone } from './structures/plans';
+import { AD_ROWS, adAtlasTexture, CHEVRON_ROW } from './textures';
 import { TrackData, TRACK_SAMPLES as N, UP } from './TrackData';
 
 export interface Cone { body: RAPIER.RigidBody; mesh: THREE.Object3D; home: THREE.Vector3 }
@@ -12,7 +14,7 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
     const p = track.samples[idx];
     const tan = track.tangents[idx];
     const yaw = Math.atan2(tan.x, tan.z);
-    const tilt = 0.2; // ~11.5 derajat
+    const tilt = 0.15; // ~8.5 derajat
 
     const q = new THREE.Quaternion()
       .setFromAxisAngle(UP, yaw)
@@ -27,8 +29,9 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
     );
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(track.halfWidth, 0.3, 6),
-      new THREE.MeshStandardMaterial({ color: 0xffb703, roughness: 0.6 })
+      new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.6 })
     );
+    mesh.add(rampChevrons(track.halfWidth));
     mesh.position.set(p.x, 0.35, p.z);
     mesh.quaternion.copy(q);
     mesh.castShadow = true;
@@ -39,8 +42,8 @@ export function buildRamps(track: TrackData, world: RAPIER.World, scene: THREE.S
 /** Kerucut lalu lintas — dynamic body, bisa terpental */
 export function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.Scene): Cone[] {
   const cones: Cone[] = [];
-  const coneMat = new THREE.MeshStandardMaterial({ color: 0xff7b00 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  const geometry = mergeGeometries(trafficCone());
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
   const left = new THREE.Vector3();
   for (const frac of track.def.conesAt ?? []) {
     const idx = Math.floor(frac * N);
@@ -57,29 +60,28 @@ export function buildCones(track: TrackData, world: RAPIER.World, scene: THREE.S
           .setCcdEnabled(true)
       );
       world.createCollider(
-        RAPIER.ColliderDesc.cylinder(0.32, 0.18).setDensity(6).setFriction(0.8).setRestitution(0.1),
+        // Rebah pun (diameter 0.24) muat di kolong mobil, jadi tidak pernah mengganjal
+        RAPIER.ColliderDesc.cylinder(0.32, 0.12).setDensity(6).setFriction(0.8).setRestitution(0.1),
         body
       );
 
-      const g = new THREE.Group();
-      const pylon = kitModel('pylon');
-      if (pylon) {
-        const inst = pylon.clone();
-        const s = fitScale(pylon, 0.85, 'y');
-        inst.scale.setScalar(s);
-        // pusat collider cone kira-kira setengah tinggi — turunkan visual
-        inst.position.y = -0.4;
-        g.add(inst);
-      } else {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.8, 10), coneMat);
-        cone.castShadow = true;
-        const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.15, 10), stripeMat);
-        stripe.position.y = 0.05;
-        g.add(cone, stripe);
-      }
-      scene.add(g);
-      cones.push({ body, mesh: g, home: new THREE.Vector3(pos.x, 0.4, pos.z) });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      cones.push({ body, mesh, home: new THREE.Vector3(pos.x, 0.4, pos.z) });
     }
   }
   return cones;
+}
+
+/** Panah merah-putih di muka ramp, menunjuk ke arah lompatan. */
+function rampChevrons(width: number): THREE.Mesh {
+  const strips = [-1.9, 0, 1.9].map((z) => {
+    // u (arah panah di atlas) dibaringkan ke +Z, arah laju; satu panah membentang selebar ramp
+    const strip = new THREE.PlaneGeometry(1.5, width * 0.92).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
+    const uv = strip.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.125, 1 - (CHEVRON_ROW + 1 - uv.getY(i)) / AD_ROWS);
+    return strip.translate(0, 0.156, z);
+  });
+  return new THREE.Mesh(mergeGeometries(strips), new THREE.MeshStandardMaterial({ map: adAtlasTexture(), roughness: 0.55 }));
 }

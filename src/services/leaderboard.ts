@@ -6,6 +6,8 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? 'https://nkswhcadhfkms
 const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON ??
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5rc3doY2FkaGZrbXN2d2dqa3V2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEzOTYxMTAsImV4cCI6MjA4Njk3MjExMH0.6jWJI2epNUYWpT79uoCMnPwa3g1qyL0z1tBgVsZc5Wo';
 const TABLE = 'gaspol_laptimes';
+/** Papan dimulai lagi saat fisika mobil berubah (v0.9); waktu sebelumnya tetap di database, hanya tidak ditampilkan. */
+const SEASON_START = '2026-12-24T13:00:00Z';
 
 export interface LapEntry { name: string; ms: number }
 export interface GhostEntry extends LapEntry { ghost: GhostData | null }
@@ -24,7 +26,7 @@ function headers(): Record<string, string> {
 
 export async function fetchTop(trackId: string, limit = 50): Promise<LapEntry[]> {
   if (!leaderboardAvailable()) return [];
-  const url = `${SUPABASE_URL}/rest/v1/${TABLE}?track_id=eq.${encodeURIComponent(trackId)}` +
+  const url = `${SUPABASE_URL}/rest/v1/${TABLE}?track_id=eq.${encodeURIComponent(trackId)}&created_at=gte.${SEASON_START}` +
     `&select=name,ms&order=ms.asc&limit=${limit}`;
   const res = await fetch(url, { headers: headers() });
   if (!res.ok) throw new Error(`leaderboard: ${res.status}`);
@@ -34,7 +36,7 @@ export async function fetchTop(trackId: string, limit = 50): Promise<LapEntry[]>
 /** Ambil pemegang rekor #1 beserta rekaman ghost-nya (kalau ada) */
 export async function fetchTopGhost(trackId: string): Promise<GhostEntry | null> {
   if (!leaderboardAvailable()) return null;
-  const url = `${SUPABASE_URL}/rest/v1/${TABLE}?track_id=eq.${encodeURIComponent(trackId)}` +
+  const url = `${SUPABASE_URL}/rest/v1/${TABLE}?track_id=eq.${encodeURIComponent(trackId)}&created_at=gte.${SEASON_START}` +
     `&select=name,ms,ghost&ghost=not.is.null&order=ms.asc&limit=1`;
   const res = await fetch(url, { headers: headers() });
   if (!res.ok) throw new Error(`ghost: ${res.status}`);

@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 import { settings } from '../data/settings';
-
-/** Nama material di file model yang merupakan cat bodi, dengan pengali kecerahannya. */
-const PAINT_SHADE: Record<string, number> = {
-  Orange: 1, DarkOrange: 0.55, White: 1, Yellow: 1, Blue: 1, LightBlue: 1, red: 1,
-};
+import type { Role } from './body';
 
 /** Warna yang ditawarkan di garasi. */
 export const PAINT_SWATCHES = [
@@ -14,23 +10,32 @@ export const PAINT_SWATCHES = [
 const TAIL_IDLE = 0.5;
 const TAIL_BRAKE = 7;
 
-/** Material yang berubah-ubah saat mobil dipakai. */
+/** Material sebuah mobil; sebagian berubah-ubah saat mobil dipakai. */
 export interface CarFinish {
+  material(role: Role): THREE.Material;
   setPaint(color: number): void;
   /** 0 = lampu belakang biasa, 1 = injak rem penuh. */
   setBrake(amount: number): void;
   setNight(on: boolean): void;
 }
 
-const shared = new Map<string, THREE.MeshStandardMaterial>();
+const shared = new Map<Role, THREE.MeshStandardMaterial>();
 
-function sharedMaterial(name: string, params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-  let mat = shared.get(name);
-  if (!mat) {
-    mat = tameGlint(new THREE.MeshStandardMaterial(params));
-    mat.name = name;
-    shared.set(name, mat);
-  }
+/** Material yang sama untuk semua mobil. */
+const SHARED: Partial<Record<Role, THREE.MeshStandardMaterialParameters>> = {
+  glass: { color: 0x0b1016, roughness: 0.12, metalness: 0.2, envMapIntensity: 1.6 },
+  alloy: { color: 0xb4bac2, roughness: 0.28, metalness: 0.85 },
+  rubber: { color: 0x141518, roughness: 0.86 },
+  trim: { color: 0x0d0e11, roughness: 0.7, side: THREE.DoubleSide },
+  carbon: { color: 0x17191d, roughness: 0.32, metalness: 0.45 },
+  caliper: { color: 0x5b5f66, roughness: 0.4, metalness: 0.8 },
+  sirenBlue: { color: 0x1746ff, emissive: 0x1f5bff, emissiveIntensity: 2.4 },
+  sirenRed: { color: 0xff1a1a, emissive: 0xff1a1a, emissiveIntensity: 2.4 },
+};
+
+function sharedMaterial(role: Role): THREE.MeshStandardMaterial {
+  let mat = shared.get(role);
+  if (!mat) shared.set(role, (mat = tameGlint(new THREE.MeshStandardMaterial(SHARED[role]))));
   return mat;
 }
 
@@ -51,64 +56,36 @@ function tameGlint<T extends THREE.MeshStandardMaterial>(mat: T): T {
 function paintMaterial(): THREE.MeshStandardMaterial {
   if (settings.quality !== 'high') return new THREE.MeshStandardMaterial({ metalness: 0.25, roughness: 0.35 });
   return tameGlint(new THREE.MeshPhysicalMaterial({
-    metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.15,
+    metalness: 0.35, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.15,
   }));
 }
 
-/**
- * Ganti material bawaan model (Phong tanpa tekstur) dengan material PBR:
- * cat mengilap, kaca gelap, karet, velg, dan lampu yang benar-benar menyala.
- */
-export function dressCar(root: THREE.Object3D, color: number): CarFinish {
-  const paints = new Map<string, THREE.MeshStandardMaterial>();
-  const head = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, emissive: 0xfff2d8, emissiveIntensity: 0.35, roughness: 0.2 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0x8c0a08, emissive: 0xff1408, emissiveIntensity: TAIL_IDLE, roughness: 0.25 });
+/** Satu set material untuk satu mobil: cat & lampunya sendiri, sisanya dipakai bersama. */
+export function createFinish(color: number, accent: number, livery: THREE.Texture): CarFinish {
+  const paint = paintMaterial();
+  const own: Partial<Record<Role, THREE.MeshStandardMaterial>> = {
+    paint,
+    paintDark: paint.clone(),
+    accent: tameGlint(new THREE.MeshStandardMaterial({ color: accent, roughness: 0.38, metalness: 0.1 })),
+    head: new THREE.MeshStandardMaterial({ color: 0xf4f6ff, emissive: 0xfff2d8, emissiveIntensity: 0.35, roughness: 0.2 }),
+    tail: new THREE.MeshStandardMaterial({ color: 0x8c0a08, emissive: 0xff1408, emissiveIntensity: TAIL_IDLE, roughness: 0.25 }),
+    livery: new THREE.MeshStandardMaterial({
+      map: livery, transparent: true, depthWrite: false, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }),
+  };
   let idle = TAIL_IDLE;
 
-  const convert = (source: THREE.Material): THREE.Material => {
-    const name = source.name.replace(/\.\d+$/, '');
-    if (name in PAINT_SHADE) {
-      let mat = paints.get(name);
-      if (!mat) paints.set(name, (mat = paintMaterial()));
-      return mat;
-    }
-    switch (name) {
-      case 'Windows':
-      case 'glass':
-        return sharedMaterial('glass', { color: 0x0b1016, roughness: 0.16, metalness: 0.2, envMapIntensity: 1.6 });
-      case 'Headlights': return head;
-      case 'TailLights': return tail;
-      case 'Grey':
-      case 'grey':
-        return sharedMaterial('alloy', { color: 0xa9afb6, roughness: 0.32, metalness: 0.75 });
-      case 'Black':
-      case 'carTire':
-        return sharedMaterial('rubber', { color: 0x17181b, roughness: 0.82 });
-      case 'BlueLights': return sharedMaterial('siren-blue', { color: 0x1746ff, emissive: 0x1f5bff, emissiveIntensity: 2.4 });
-      case 'WhiteLights': return sharedMaterial('siren-white', { color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.8 });
-      default: {
-        const base = (source as THREE.MeshPhongMaterial).color ?? new THREE.Color(0x666a70);
-        return sharedMaterial(`plain-${base.getHexString()}`, { color: base, roughness: 0.6 });
-      }
-    }
-  };
-
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
-    mesh.castShadow = true;
-  });
-
   const finish: CarFinish = {
+    material: (role) => own[role] ?? sharedMaterial(role),
     setPaint(hex) {
-      for (const [name, mat] of paints) mat.color.set(hex).multiplyScalar(PAINT_SHADE[name]);
+      paint.color.set(hex);
+      own.paintDark!.color.set(hex).multiplyScalar(0.5);
     },
-    setBrake(amount) { tail.emissiveIntensity = idle + (TAIL_BRAKE - idle) * amount; },
+    setBrake(amount) { own.tail!.emissiveIntensity = idle + (TAIL_BRAKE - idle) * amount; },
     setNight(on) {
       idle = on ? 1.8 : TAIL_IDLE;
-      tail.emissiveIntensity = idle;
-      head.emissiveIntensity = on ? 5 : 0.35;
+      own.tail!.emissiveIntensity = idle;
+      own.head!.emissiveIntensity = on ? 5 : 0.35;
     },
   };
   finish.setPaint(color);

@@ -22,13 +22,15 @@ const VERTEX = /* glsl */ `
   varying float vAge;
   varying float vSpin;
   varying float vFogDepth;
+  varying vec2 vPuff; // tinggi pusat & diameter (m)
   void main() {
     vAge = aAge;
     vSpin = aSpin + aAge * 1.5 * sign(aSpin - 3.14);
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vFogDepth = -mv.z;
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = aAge >= 1.0 ? 0.0 : mix(uSize.x, uSize.y, sqrt(aAge)) * projectionMatrix[1][1] * uViewport * 0.5 / max(-mv.z, 0.1);
+    vPuff = vec2(position.y, mix(uSize.x, uSize.y, sqrt(aAge)));
+    gl_PointSize = aAge >= 1.0 ? 0.0 : vPuff.y * projectionMatrix[1][1] * uViewport * 0.5 / max(-mv.z, 0.1);
     if (aAge >= 1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 `;
@@ -41,11 +43,15 @@ const FRAGMENT = /* glsl */ `
   varying float vAge;
   varying float vSpin;
   varying float vFogDepth;
+  varying vec2 vPuff;
   void main() {
     vec2 p = gl_PointCoord - 0.5;
     float c = cos(vSpin), s = sin(vSpin);
     float a = texture2D(uMap, vec2(c * p.x - s * p.y, s * p.x + c * p.y) + 0.5).a;
     float fade = smoothstep(0.0, 0.08, vAge) * (1.0 - vAge) * (1.0 - vAge);
+    // Memudar mendekati tanah, supaya tidak terlihat terpotong rata oleh aspal
+    float height = vPuff.x - p.y * vPuff.y;
+    a *= mix(1.0, smoothstep(0.0, 0.3 * vPuff.y, height), uNearFade);
     gl_FragColor = vec4(uColor, a * uOpacity * fade * mix(1.0, smoothstep(1.0, 4.0, vFogDepth), uNearFade));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

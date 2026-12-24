@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { GhostData } from '../data/progress';
+import { carBody } from './body';
 import type { Car } from './Car';
+import { CAR_FLOOR_Y } from './carTuning';
 
 const SAMPLE_MS = 100;
 
@@ -43,11 +45,12 @@ export class GhostPlayer {
     const mat = new THREE.MeshStandardMaterial({
       color: 0x58c4ff, emissive: 0x1a6fb0, transparent: true, opacity: 0.35, depthWrite: false,
     });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 3.8), mat);
-    body.position.y = -0.36;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.6), mat);
-    cabin.position.set(0, 0.12, -0.25);
-    this.group.add(body, cabin);
+    for (const [role, geometry] of carBody('garuda').parts) {
+      if (role !== 'paint' && role !== 'glass') continue;
+      const mesh = new THREE.Mesh(geometry, mat);
+      mesh.position.y = CAR_FLOOR_Y;
+      this.group.add(mesh);
+    }
     this.group.visible = false;
     scene.add(this.group);
   }

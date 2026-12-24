@@ -28,7 +28,7 @@ export function readTelemetry(session: RaceSession, input: InputState, dt: numbe
     now,
     speedKmh,
     slip,
-    drifting: slip > 1.8 && speedKmh > 22,
+    drifting: car.drifting || (slip > 3 && speedKmh > 30),
     onGrass: session.playerOnGrass(),
     crash: car.consumeCrash(),
     nitroStarted: car.consumeNitroStart(),

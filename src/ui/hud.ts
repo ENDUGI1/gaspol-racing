@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import type { SectorSplit } from '../game/systems/SectorTimer';
 import type { LapTimer } from '../world/LapTimer';
 import { formatTime } from '../core/format';
+import { useDisplayFont, useTextFont } from '../core/fonts';
 import { t } from '../core/i18n';
+import { icon, type IconName } from './icons';
 import type { TrackData } from '../world/TrackData';
 
 export interface MapDot { pos: THREE.Vector3; color: string }
 
 /** Satu baris papan klasemen; `id` tetap untuk mobil yang sama supaya barisnya bisa bergeser mulus. */
 export interface TowerRow { id: string; name: string; color: string; you: boolean; gap: string }
+
+/** Angka besar di tengah atas (posisi, skor, sisa waktu) + keterangan kecilnya. */
+export interface HudStatus { main: string; side?: string }
 
 /** Semua yang ditampilkan HUD dalam satu frame. */
 export interface HudFrame {
@@ -18,9 +23,13 @@ export interface HudFrame {
   lap: LapTimer;
   /** null = tanpa batas lap. */
   totalLaps: number | null;
-  status: string | null;
+  status: HudStatus | null;
   nitroCharge: number;
   nitroActive: boolean;
+  /** 1 = dorongan penuh saat dilepas; null = tidak sedang drift. */
+  driftCharge: number | null;
+  /** Muatan minimum supaya drift menghasilkan dorongan. */
+  driftReadyAt: number;
   dots: MapDot[];
   /** Urut dari posisi terdepan; kosong = papan disembunyikan. */
   standings: TowerRow[];
@@ -28,13 +37,22 @@ export interface HudFrame {
   sectors: readonly (SectorSplit | null)[];
 }
 
-const SPEEDO = { w: 264, h: 104 };
-const MAP_SIZE = 140;
-const TOWER_ROW_PX = 27;
-const REV_SEGMENTS = 26;
+const SPEEDO = { w: 290, h: 132 };
+const MAP_SIZE = 150;
+const TOWER_ROW_PX = 29;
+const REV_SEGMENTS = 22;
+const INK = '#1a1640';
+const CLOTH = '#fff6e0';
+const YELLOW = '#ffc21a';
+const RED = '#e8352a';
+const SKY = '#4cc3ff';
 
 export class Hud {
   private lapsEl = document.getElementById('laps')!;
+  private lapTimeEl = document.getElementById('laptime')!;
+  private driftEl = document.getElementById('drift')!;
+  private driftLabel = this.driftEl.querySelector<HTMLElement>('b')!;
+  private driftBar = this.driftEl.querySelector<HTMLElement>('u')!;
   private timesEl = document.getElementById('times')!;
   private posEl = document.getElementById('position')!;
   private wrongEl = document.getElementById('wrongway')!;
@@ -51,6 +69,7 @@ export class Hud {
   private toastTimer: number | null = null;
   private lastLapLabel = '';
   private lastRank = '';
+  private lastTimes = '';
 
   constructor() {
     this.speedoCtx = sharpContext('speedo', SPEEDO.w, SPEEDO.h);
@@ -83,6 +102,7 @@ export class Hud {
     if (f.lap.wrongWay) this.wrongEl.textContent = t('wrong_way');
     this.updateTower(f.standings);
     this.updateSectors(f.sectors);
+    this.updateDrift(f);
     this.drawSpeedo(f);
     this.drawMinimap(f.dots);
   }
@@ -96,18 +116,36 @@ export class Hud {
       if (this.lastLapLabel) punch(this.lapsEl);
       this.lastLapLabel = label;
     }
-    const row = (key: string, ms: number | null) => `<span>${t(key)}</span><b>${formatTime(ms)}</b>`;
-    this.timesEl.innerHTML =
-      row('time', lap.started ? lap.current : null) + row('last_lap', lap.last) + row('best_lap', lap.best);
+    setText(this.lapTimeEl, formatTime(lap.started ? lap.current : 0));
+    const times = `${lap.last}|${lap.best}|${label}`;
+    if (times === this.lastTimes) return;
+    this.lastTimes = times;
+    const row = (key: string, ms: number | null) => `<span>${t(key)}</span><b>${ms === null ? '-' : formatTime(ms)}</b>`;
+    this.timesEl.innerHTML = row('last_lap', lap.last) + row('best_lap', lap.best);
   }
 
-  private updateStatus(status: string | null) {
-    this.posEl.textContent = status ?? '';
+  private updateStatus(status: HudStatus | null) {
     this.posEl.style.display = status ? 'block' : 'none';
-    // Denyut saat posisi balapan berubah (menyalip / disalip) — hanya teks "P#/#"
-    const rank = status?.match(/^P\d+/)?.[0] ?? '';
+    if (!status) return;
+    if (!this.posEl.firstChild) this.posEl.innerHTML = '<span></span> <small></small>';
+    const [main, side] = this.posEl.children as unknown as HTMLElement[];
+    setText(main, status.main);
+    setText(side, status.side ?? '');
+    // Denyut saat posisi balapan berubah (menyalip / disalip)
+    const rank = /^P\d+$/.test(status.main) ? status.main : '';
     if (rank && rank !== this.lastRank && this.lastRank) punch(this.posEl, 1.35);
     this.lastRank = rank;
+  }
+
+  /** Batang muatan drift: kuning = cukup untuk melesat, merah = penuh. */
+  private updateDrift({ driftCharge, driftReadyAt }: HudFrame) {
+    this.driftEl.classList.toggle('on', driftCharge !== null);
+    if (driftCharge === null) return;
+    const charge = Math.min(1, driftCharge);
+    this.driftEl.classList.toggle('ready', charge >= driftReadyAt);
+    this.driftEl.classList.toggle('full', charge >= 1);
+    this.driftBar.style.transform = `scaleX(${charge.toFixed(3)})`;
+    setText(this.driftLabel, t('drift'));
   }
 
   private updateSectors(splits: HudFrame['sectors']) {
@@ -152,44 +190,41 @@ export class Hud {
   private drawSpeedo({ speedKmh, gear, rpm, nitroActive, nitroCharge }: HudFrame) {
     const c = this.speedoCtx;
     c.clearRect(0, 0, SPEEDO.w, SPEEDO.h);
-    c.save();
-    c.transform(1, 0, -0.16, 1, 16, 0); // miring ke kanan, senada dengan huruf
+    c.textBaseline = 'alphabetic';
+    c.lineJoin = 'round';
 
-    // Lampu putaran mesin: putih -> kuning -> merah
+    // Lampu putaran mesin membusur naik: krem -> kuning -> merah
     const lit = Math.round(rpm * REV_SEGMENTS);
-    const step = 238 / REV_SEGMENTS;
     for (let i = 0; i < REV_SEGMENTS; i++) {
-      const k = i / REV_SEGMENTS;
-      const height = 9 + k * 10;
-      c.fillStyle = i >= lit ? 'rgba(255,255,255,.16)' : nitroActive ? '#58c4ff' : k > 0.82 ? '#ff4438' : k > 0.6 ? '#ffd166' : '#f4f7fb';
-      c.fillRect(i * step, 22 - height, step - 2.5, height);
+      const k = i / (REV_SEGMENTS - 1);
+      const x = 22 + k * 250;
+      const height = 9 + k * k * 17;
+      c.fillStyle = i >= lit ? 'rgba(26,22,64,.72)' : k > 0.82 ? RED : k > 0.6 ? YELLOW : CLOTH;
+      c.beginPath();
+      c.moveTo(x + 3, 30 - height); c.lineTo(x + 11, 30 - height); c.lineTo(x + 8, 30); c.lineTo(x, 30);
+      c.fill();
     }
 
-    c.fillStyle = 'rgba(11,21,32,.62)';
-    c.fillRect(0, 28, 48, 52);
-    c.fillStyle = rpm > 0.9 ? '#ff4438' : '#ffd166';
-    c.textAlign = 'center';
-    c.textBaseline = 'alphabetic';
-    c.font = '42px "Racing Sans One", system-ui, sans-serif';
-    c.fillText(String(gear), 24, 69);
-
-    c.fillStyle = '#ffffff';
     c.textAlign = 'right';
-    c.font = '60px "Racing Sans One", system-ui, sans-serif';
-    c.fillText(String(Math.round(speedKmh)), 186, 77);
+    useDisplayFont(c, 78, 'normal');
+    paintedText(c, String(Math.round(speedKmh)), 224, 101, 78, CLOTH);
     c.textAlign = 'left';
-    c.fillStyle = 'rgba(255,255,255,.75)';
-    c.font = '600 14px "Titillium Web", system-ui, sans-serif';
-    c.fillText('km/h', 194, 76);
+    useDisplayFont(c, 46, 'normal');
+    paintedText(c, String(gear), 14, 101, 46, rpm > 0.9 ? '#ff8a7a' : YELLOW);
+    useTextFont(c, 15, 800);
+    c.strokeStyle = INK;
+    c.lineWidth = 4;
+    c.strokeText('km/h', 236, 100);
+    c.fillStyle = CLOTH;
+    c.fillText('km/h', 236, 100);
 
-    c.fillStyle = 'rgba(255,255,255,.16)';
-    c.fillRect(0, 87, 238, 9);
-    const grad = c.createLinearGradient(0, 0, 238, 0);
-    grad.addColorStop(0, nitroActive ? '#ffd166' : '#58c4ff');
-    grad.addColorStop(1, nitroActive ? '#ff4438' : '#9b5cff');
-    c.fillStyle = grad;
-    c.fillRect(0, 87, 238 * nitroCharge, 9);
-    c.restore();
+    // Tabung nitro
+    c.fillStyle = 'rgba(26,22,64,.82)';
+    c.beginPath(); c.roundRect(10, 113, 268, 16, 8); c.fill();
+    if (nitroCharge > 0.015) {
+      c.fillStyle = nitroActive ? CLOTH : SKY;
+      c.beginPath(); c.roundRect(13, 116, Math.max(10, 262 * nitroCharge), 10, 5); c.fill();
+    }
   }
 
   private drawMinimap(dots: MapDot[]) {
@@ -201,11 +236,11 @@ export class Hud {
     c.moveTo(this.mapPath[0].x, this.mapPath[0].y);
     for (const p of this.mapPath) c.lineTo(p.x, p.y);
     c.closePath();
-    c.strokeStyle = 'rgba(11,21,32,.65)';
-    c.lineWidth = 9;
+    c.strokeStyle = INK;
+    c.lineWidth = 10;
     c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,.92)';
-    c.lineWidth = 4;
+    c.strokeStyle = CLOTH;
+    c.lineWidth = 5;
     c.stroke();
 
     // Mobil pemain (indeks 0) digambar terakhir & lebih besar supaya selalu terlihat
@@ -213,17 +248,18 @@ export class Hud {
       const x = dots[i].pos.x * this.mapScale + this.mapOffset.x;
       const y = dots[i].pos.z * this.mapScale + this.mapOffset.y;
       c.beginPath();
-      c.arc(x, y, i === 0 ? 5.5 : 4, 0, Math.PI * 2);
+      c.arc(x, y, i === 0 ? 7 : 4.5, 0, Math.PI * 2);
       c.fillStyle = dots[i].color;
       c.fill();
-      c.strokeStyle = '#0b1520';
-      c.lineWidth = 1.6;
+      c.strokeStyle = i === 0 ? CLOTH : INK;
+      c.lineWidth = i === 0 ? 2.5 : 1.8;
       c.stroke();
     }
   }
 
-  showToast(text: string) {
+  showToast(text: string, iconName?: IconName, iconClass = '') {
     this.toastEl.textContent = text;
+    if (iconName) this.toastEl.insertAdjacentHTML('afterbegin', icon(iconName, iconClass));
     this.toastEl.classList.add('show');
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 3200);
@@ -268,6 +304,17 @@ export class Hud {
     if (this.boostTimer) clearTimeout(this.boostTimer);
     this.boostTimer = window.setTimeout(() => el.classList.remove('show'), 900);
   }
+}
+
+/** Huruf lukis spanduk di kanvas: bayangan merah, tepi nila, lalu isi. */
+function paintedText(c: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, fill: string): void {
+  c.fillStyle = RED;
+  c.fillText(text, x + px * 0.07, y + px * 0.07);
+  c.strokeStyle = INK;
+  c.lineWidth = px * 0.13;
+  c.strokeText(text, x, y);
+  c.fillStyle = fill;
+  c.fillText(text, x, y);
 }
 
 /** Konteks 2D setajam layar (canvas CSS w×h, piksel sesuai devicePixelRatio). */

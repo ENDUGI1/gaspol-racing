@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const DASH_WIDTH = 2.2;
 const SEAT_X = -0.35; // setir kanan ala Indonesia (+X lokal = kiri)
-const GAUGE_MAX_MS = 45;
+const GAUGE_MAX_MS = 55;
 const GAUGE_SWEEP = Math.PI * 1.5;
 
 /** Interior yang terlihat dari kursi pengemudi: dashboard, setir, speedometer jarum, pilar, spion, dan kap mesin. */
@@ -16,8 +16,8 @@ export class Cockpit {
   constructor(paint: number) {
     const leather = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 });
     const trim = new THREE.MeshStandardMaterial({ color: 0x8f959e, metalness: 0.9, roughness: 0.35 });
-    const accent = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-    const red = new THREE.MeshBasicMaterial({ color: 0xff4438 });
+    const accent = new THREE.MeshBasicMaterial({ color: 0xffc21a });
+    const red = new THREE.MeshBasicMaterial({ color: 0xe8352a });
 
     this.group.add(dashboard(leather), hood(paint), ...frame(leather));
     this.mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.084).rotateY(Math.PI).translate(0, 0, -0.017), trim);

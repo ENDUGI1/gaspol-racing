@@ -7,7 +7,7 @@ import { unlockAchievement } from '../../data/achievements';
 import { settings } from '../../data/settings';
 import { t } from '../../core/i18n';
 import type { Telemetry } from '../systems/Telemetry';
-import type { TowerRow } from '../../ui/hud';
+import type { TowerRow, HudStatus } from '../../ui/hud';
 
 /** Skill bot disesuaikan tingkat kesulitan: kecepatan lurus + keberanian menikung. */
 export function botsFor(opts: RaceOpts): BotSkill[] {
@@ -56,8 +56,8 @@ export class RaceVsAiMode extends BaseMode {
     this.recordBotFinishers();
   }
 
-  hudStatus(): string {
-    return `P${this.session.playerRank()}/${this.session.bots.length + 1}`;
+  hudStatus(): HudStatus {
+    return { main: `P${this.session.playerRank()}`, side: `/${this.session.bots.length + 1}` };
   }
 
   extraMapDots() {

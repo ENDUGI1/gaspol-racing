@@ -1,5 +1,6 @@
 import { findTrack, reverseTrack, TRACKS } from '../world/tracks';
-import { medalTargets, trackDataOf } from '../world/TrackData';
+import { trackDataOf } from '../world/TrackData';
+import { medalTargets } from '../data/medals';
 import { CARS } from '../entities/carPresets';
 import { formatTime, escapeHtml } from '../core/format';
 import { t } from '../core/i18n';
@@ -16,10 +17,14 @@ import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
 import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
 import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing } from '../game/types';
+import { icon, medalIcon, type IconName } from './icons';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
 
 export type MenuBackdrop = 'race' | 'garage' | 'podium';
+
+export interface Dock { width: number; height: number }
+const NO_DOCK: Dock = { width: 0, height: 0 };
 
 export interface MenuCallbacks {
   onStart: (trackId: string, carId: string, mode: RaceMode, opts?: RaceOpts) => void;
@@ -37,8 +42,6 @@ export interface MenuCallbacks {
   onSettingsChanged: () => void;
 }
 
-const MEDAL_ICON = { gold: '🥇', silver: '🥈', bronze: '🥉' } as const;
-
 export class Menu {
   private el = document.getElementById('menu')!;
   private cb: MenuCallbacks;
@@ -53,22 +56,23 @@ export class Menu {
     this.visible = false;
   }
 
-  /** Lebar area yang ditutup panel (px) — garasi menggeser mobil ke sisanya. */
-  get dockWidth(): number {
-    return this.visible ? this.panelWidth : 0;
+  /** Area layar yang ditutup panel (px): pemandangan 3D digeser ke sisanya. */
+  get dock(): Dock {
+    return this.visible ? this.panelSize : NO_DOCK;
   }
 
-  private panelWidth = 0;
+  private panelSize: Dock = NO_DOCK;
   private lastView = '';
 
   /** @param view nama layar; panel hanya beranimasi masuk saat layarnya benar-benar berganti */
   private show(html: string, view = '') {
     const still = view !== '' && view === this.lastView && this.visible;
-    this.el.innerHTML = `<div class="panel${still ? ' still' : ''}">${html}</div>`;
+    this.el.innerHTML = `<div class="panel ${view && `view-${view}`} ${still ? 'still' : ''}">${html}</div>`;
     this.el.style.display = 'flex';
     this.visible = true;
     this.lastView = view;
-    this.panelWidth = (this.el.firstElementChild as HTMLElement).offsetWidth;
+    const panel = this.el.firstElementChild as HTMLElement;
+    this.panelSize = { width: panel.offsetWidth, height: panel.offsetHeight };
   }
 
   showMain() {
@@ -76,11 +80,7 @@ export class Menu {
     const daily = getDailyChallenge(dailySeed());
     const done = progress.dailyDone === todayStr();
     this.show(`
-      <h1 class="logo">GASPOL RACING</h1>
-      <div class="daily ${done ? 'done' : ''}">
-        <b>🔥 ${t('daily_challenge')}</b><br />
-        ${done ? t('daily_done') : t('daily_target', { track: daily.def.name, time: formatTime(daily.targetMs) })}
-      </div>
+      <h1 class="logo painted" aria-label="Gaspol Racing"><span>Gaspol</span><span>Racing</span></h1>
       <nav class="modes">
         ${modeRow('race', t('play_race'), t('desc_race'))}
         ${modeRow('championship', t('play_championship'), t('desc_championship'))}
@@ -88,16 +88,21 @@ export class Menu {
         ${modeRow('drift', t('play_drift'), t('desc_drift'))}
         ${modeRow('rush', t('play_rush'), t('desc_rush'))}
       </nav>
-      ${this.linkedTrack ? `<button class="mbtn" data-act="custom">${t('play_custom')}</button>` : ''}
+      <button class="ticket ${done ? 'done' : ''}" data-act="daily">
+        <b>${t('daily_challenge')}</b>
+        <span>${done ? t('daily_done') : t('daily_target', { track: daily.def.name, time: formatTime(daily.targetMs) })}</span>
+        ${icon(done ? 'check' : 'flag')}
+      </button>
+      ${this.linkedTrack ? `<button class="mbtn primary" data-act="custom">${icon('link')}${t('play_custom')}</button>` : ''}
       <div class="subnav">
-        <button class="mbtn" data-act="garage">${t('garage')}</button>
-        <button class="mbtn" data-act="career">${t('career')}</button>
-        <button class="mbtn" data-act="scoreboard">${t('scoreboard')}</button>
-        <button class="mbtn" data-act="stats">${t('statistics')}</button>
-        <button class="mbtn" data-act="editor">${t('editor')}</button>
-        <button class="mbtn" data-act="settings">${t('settings')}</button>
+        ${navItem('garage', 'wrench', t('garage'))}
+        ${navItem('career', 'medal', t('career'))}
+        ${navItem('scoreboard', 'trophy', t('scoreboard'))}
+        ${navItem('stats', 'chart', t('statistics'))}
+        ${navItem('editor', 'road', t('editor'))}
+        ${navItem('settings', 'gear', t('settings'))}
       </div>
-      <div class="credit">© 2026 <b>DREZANTARA</b> • anfauzan_</div>
+      <div class="credit">© 2026 DREZANTARA, dibuat oleh anfauzan_</div>
     `);
     this.bind({
       trial: () => this.showTracks('trial'),
@@ -105,6 +110,7 @@ export class Menu {
       championship: () => this.showSeason(),
       drift: () => this.showTracks('drift'),
       rush: () => this.showTracks('rush'),
+      daily: () => this.cb.onStart(daily.def.id, progress.car, 'trial'),
       custom: () => { if (this.linkedTrack) this.cb.onPlayCustom(this.linkedTrack); },
       garage: () => this.showGarage(),
       career: () => this.showCareer(),
@@ -129,8 +135,8 @@ export class Menu {
         ? `<span>${t('drift_best')}: ${tp.bestDrift ? tp.bestDrift.toLocaleString('id') : t('no_record')}</span>`
         : mode === 'rush'
         ? `<span>${t('rush_best')}: ${tp.bestRush ?? t('no_record')}</span>`
-        : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? MEDAL_ICON[tp.medal] : ''}</span>
-           <span class="targets">🥇${fmtShort(targets.gold)} 🥈${fmtShort(targets.silver)} 🥉${fmtShort(targets.bronze)}</span>`;
+        : `<span>${t('best')}: ${tp.bestMs ? formatTime(tp.bestMs) : t('no_record')} ${tp.medal ? medalIcon(tp.medal) : ''}</span>
+           <span class="targets">${(['gold', 'silver', 'bronze'] as const).map((m) => `<span>${medalIcon(m)} ${fmtShort(targets[m])}</span>`).join('')}</span>`;
       return `
         <button class="card track biome-${def.theme.biome}" data-track="${def.id}">
           ${trackOutline(def)}
@@ -140,13 +146,13 @@ export class Menu {
         </button>`;
     }).join('');
     this.show(`
-      <h2>${t('pick_track')}</h2>
+      <h2 class="painted">${t('pick_track')}</h2>
       <div class="tabs">
         <button class="tab ${this.reversed ? '' : 'on'}" data-act="normal">${t('dir_normal')}</button>
         <button class="tab ${this.reversed ? 'on' : ''}" data-act="reversed">${t('dir_reversed')}</button>
       </div>
       <div class="cards">${cards}</div>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `, `tracks-${mode}`);
     this.el.querySelectorAll<HTMLElement>('[data-track]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -168,7 +174,7 @@ export class Menu {
     const o = this.raceOpts;
     const alwaysRains = findTrack(trackId).theme.rain === true;
     this.show(`
-      <h2>${t('setup_title')}</h2>
+      <h2 class="painted">${t('setup_title')}</h2>
       <h3>${t('setup_laps')}</h3>
       <div class="tabs">${[1, 3, 5].map((n) => pill('laps', String(n), `${n} Lap`, o.laps === n)).join('')}</div>
       <h3>${t('setup_diff')}</h3>
@@ -176,14 +182,14 @@ export class Menu {
         ${DIFFICULTIES.map((d) => pill('diff', d, t('diff_' + d), o.difficulty === d)).join('')}
       </div>
       ${alwaysRains ? '' : `<h3>${t('setup_weather')}</h3>
-      <div class="tabs">${WEATHERS.map((w) => pill('weather', w, t('weather_' + w), o.weather === w)).join('')}</div>`}
+      <div class="tabs">${WEATHERS.map((w) => pill('weather', w, icon(WEATHER_ICON[w]) + t('weather_' + w), o.weather === w)).join('')}</div>`}
       <h3>${t('setup_quali')}</h3>
       <div class="tabs">
-        ${pill('quali', '1', '✔', o.quali)}
-        ${pill('quali', '0', '✖', !o.quali)}
+        ${pill('quali', '1', t('yes'), o.quali)}
+        ${pill('quali', '0', t('no'), !o.quali)}
       </div>
-      <button class="mbtn primary" data-act="go">${t('setup_go')}</button>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      <button class="mbtn primary go" data-act="go">${t('setup_go')}</button>
+      ${backButton()}
     `, 'setup');
     this.bindPills((group, val) => {
       if (group === 'laps') o.laps = parseInt(val);
@@ -207,17 +213,17 @@ export class Menu {
     const table = seasonTable(season);
     const n = String(season.results.length + 1);
     this.show(`
-      <h2>${t('play_championship')}</h2>
+      <h2 class="painted">${t('play_championship')}</h2>
       ${over
-        ? `<div class="winbadge">🏆 ${t('season_champion', { name: escapeHtml(table[0].name) })}</div>`
-        : `<div class="daily">${t('season_resume', { n, total: String(CALENDAR.length) })} · ${t('diff_' + season.difficulty)}</div>`}
+        ? `<div class="bigmedal">${icon('trophy', 'medal-gold')}${t('season_champion', { name: escapeHtml(table[0].name) })}</div>`
+        : `<div class="note">${t('season_resume', { n, total: String(CALENDAR.length) })}. ${t('setup_diff')}: ${t('diff_' + season.difficulty).toLowerCase()}.</div>`}
       <h3>${t('season_table')}</h3>
       <table class="lb">${table.map((r, i) => `<tr class="${r.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(r.name)}</td>
         <td>${r.gained ? `<small>+${r.gained}</small> ` : ''}${r.points} ${t('points_short')}</td></tr>`).join('')}</table>
       ${over ? '' : `<button class="mbtn primary" data-act="race">${t('season_next', { n })}</button>`}
       ${calendarTable(season)}
       <button class="mbtn ${over ? 'primary' : ''}" data-act="fresh">${t('season_new')}</button>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `);
     this.bind({
       race: () => this.cb.onStartRound(),
@@ -231,13 +237,13 @@ export class Menu {
   private showSeasonSetup() {
     this.cb.onBackdrop('race');
     this.show(`
-      <h2>${t('season_new')}</h2>
-      <div class="daily">${t('season_intro')}</div>
+      <h2 class="painted">${t('season_new')}</h2>
+      <div class="note">${t('season_intro')}</div>
       ${calendarTable({ difficulty: this.seasonDifficulty, results: [] })}
       <h3>${t('setup_diff')}</h3>
       <div class="tabs">${DIFFICULTIES.map((d) => pill('diff', d, t('diff_' + d), this.seasonDifficulty === d)).join('')}</div>
       <button class="mbtn primary" data-act="go">${t('season_start')}</button>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `, 'season-setup');
     this.bindPills((_, val) => {
       this.seasonDifficulty = val as Difficulty;
@@ -261,22 +267,25 @@ export class Menu {
     const paint = paintOf(car.id);
     const inUse = progress.car === car.id;
     this.show(`
-      <h2>${t('garage')}</h2>
+      <h2 class="painted">${t('garage')}</h2>
       <div class="carousel">
-        <button class="mbtn" data-act="prev" aria-label="prev">‹</button>
-        <b>${car.name}<small>${index + 1}/${CARS.length}</small></b>
-        <button class="mbtn" data-act="next" aria-label="next">›</button>
+        <button class="mbtn" data-act="prev" aria-label="prev">${icon('left')}</button>
+        <b>${car.name}</b>
+        <button class="mbtn" data-act="next" aria-label="next">${icon('right')}</button>
       </div>
-      ${specBar(t('spec_power'), car.engineMul, 0.75, 1.3)}
-      ${specBar(t('spec_grip'), car.gripMul, 0.65, 1.2)}
+      <div class="platno">${car.plate ?? ''}</div>
+      ${specBar(t('spec_speed'), car.speedMul ?? 1, 0.88, 1.09)}
+      ${specBar(t('spec_power'), car.engineMul, 0.8, 1.25)}
+      ${specBar(t('spec_grip'), car.gripMul, 0.8, 1.17)}
+      ${specBar(t('spec_drift'), car.driftMul ?? 1, 0.6, 1.3)}
       ${specBar(t('spec_offroad'), car.grassImmune ? 1 : 0.25, 0, 1)}
       <h3>${t('paint')}</h3>
       <div class="paints">${PAINT_SWATCHES.map((c) => {
         const hex = `#${c.toString(16).padStart(6, '0')}`;
         return `<button data-paint="${c}" class="${c === paint ? 'on' : ''}" style="background:${hex}" aria-label="${hex}"></button>`;
       }).join('')}</div>
-      <button class="mbtn ${inUse ? '' : 'primary'}" data-act="use">${inUse ? `✔ ${t('in_use')}` : t('drive_this')}</button>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      <button class="mbtn ${inUse ? '' : 'primary'}" data-act="use">${inUse ? icon('check') + t('in_use') : t('drive_this')}</button>
+      ${backButton()}
     `, 'garage');
     this.el.querySelectorAll<HTMLElement>('[data-paint]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -301,15 +310,15 @@ export class Menu {
     const c = careerState();
     const licLabel = c.license === 'none' ? t('lic_none') : t('lic_' + c.license);
     const tierHtml = c.tiers.map((tier) => `
-      <h3>${t('lic_' + tier.id)} ${tier.done ? '✔' : ''}</h3>
+      <h3>${t('lic_' + tier.id)} ${tier.done ? icon('check') : ''}</h3>
       <table class="lb">${tier.items.map((it) =>
-        `<tr class="${it.done ? 'good' : ''}"><td>${it.done ? '✅' : '⬜'}</td><td>${t(it.key)}</td><td></td></tr>`).join('')}
+        `<tr class="${it.done ? 'good' : ''}"><td>${t(it.key)}</td><td>${it.done ? icon('check') : ''}</td></tr>`).join('')}
       </table>`).join('');
     this.show(`
-      <h2>🎖 ${t('career')}</h2>
-      <div class="daily"><b>${t('license')}:</b> ${licLabel}</div>
+      <h2 class="painted">${t('career')}</h2>
+      <div class="note"><b>${t('license')}:</b> ${licLabel}</div>
       ${tierHtml}
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `);
     this.bind({ back: () => this.showMain() });
   }
@@ -319,19 +328,19 @@ export class Menu {
 
   showEditor() {
     this.show(`
-      <h2>🔧 ${t('editor')}</h2>
-      <div class="daily">${t('ed_hint')}<br /><small style="opacity:.75">${t('ed_drag_hint')}</small></div>
+      <h2 class="painted">${t('editor')}</h2>
+      <div class="note">${t('ed_hint')}. ${t('ed_drag_hint')}</div>
       <canvas id="ed-canvas" class="editor-canvas" width="380" height="300"></canvas>
       <div id="ed-warn" class="editor-warn">${t('ed_too_close')}</div>
       <div class="mrow">
-        <button class="mbtn" data-act="undo">${t('ed_undo')}</button>
-        <button class="mbtn" data-act="clear">${t('ed_clear')}</button>
+        <button class="mbtn" data-act="undo">${icon('undo')}${t('ed_undo')}</button>
+        <button class="mbtn" data-act="clear">${icon('trash')}${t('ed_clear')}</button>
       </div>
       <div class="mrow">
-        <button class="mbtn primary" data-act="play">${t('ed_play')}</button>
-        <button class="mbtn" data-act="share">${t('ed_share')}</button>
+        <button class="mbtn primary" data-act="play">${icon('play')}${t('ed_play')}</button>
+        <button class="mbtn" data-act="share">${icon('link')}${t('ed_share')}</button>
       </div>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `);
     const warn = this.el.querySelector<HTMLElement>('#ed-warn')!;
     const playBtn = this.el.querySelector<HTMLElement>('[data-act="play"]')!;
@@ -358,7 +367,7 @@ export class Menu {
 
   showSettings() {
     this.show(`
-      <h2>${t('settings')}</h2>
+      <h2 class="painted">${t('settings')}</h2>
       <label>${t('set_name')} <input id="s-name" maxlength="20" value="${escapeHtml(settings.playerName)}" /></label>
       <label>${t('set_controls')}
         <select id="s-controls">
@@ -382,8 +391,8 @@ export class Menu {
         </select>
       </label>
       <label class="chk"><input id="s-fx" type="checkbox" ${settings.reduceFx ? 'checked' : ''} /> ${t('set_reduce_fx')}</label>
-      <button class="mbtn" data-act="btnlayout">🕹 ${t('btn_layout')}</button>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      <button class="mbtn" data-act="btnlayout">${t('btn_layout')}</button>
+      ${backButton()}
     `);
     const on = (id: string, ev: string, fn: (el: HTMLInputElement) => void) => {
       const el = this.el.querySelector<HTMLInputElement>('#' + id)!;
@@ -413,14 +422,14 @@ export class Menu {
       ? `<tr><td>1</td><td>${escapeHtml(settings.playerName || t('you'))}</td><td>${formatTime(tp.bestMs)}</td></tr>`
       : `<tr><td colspan="3">${t('lb_empty')}</td></tr>`;
     this.show(`
-      <h2>${t('scoreboard')}</h2>
+      <h2 class="painted">${t('scoreboard')}</h2>
       <div class="tabs">${tabs}</div>
       <h3>${t('lb_local')}</h3>
       <table class="lb">${localRow}</table>
       <h3>${t('lb_global')}</h3>
       <div id="lb-global"><i>${leaderboardAvailable() ? '...' : t('lb_offline')}</i></div>
-      ${leaderboardAvailable() ? `<button class="mbtn primary" data-act="ghost">${t('ghost_record')}</button>` : ''}
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${leaderboardAvailable() ? `<button class="mbtn primary" data-act="ghost">${icon('ghost')}${t('ghost_record')}</button>` : ''}
+      ${backButton()}
     `);
     this.el.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => this.showScoreboard(b.dataset.tab!))
@@ -459,55 +468,32 @@ export class Menu {
     }).join('');
     const achs = ACHIEVEMENTS.map((a) => {
       const has = progress.achievements.includes(a.id);
-      return `<div class="ach ${has ? 'on' : ''}" title="${t('ach_' + a.id)}">${a.icon}<span>${t('ach_' + a.id)}</span></div>`;
+      return `<div class="ach ${has ? 'on' : ''}" title="${t('ach_' + a.id)}">${icon(a.icon)}<span>${t('ach_' + a.id)}</span></div>`;
     }).join('');
     this.show(`
-      <h2>${t('statistics')}</h2>
+      <h2 class="painted">${t('statistics')}</h2>
       <table class="lb">${rows}</table>
       ${duels ? `<h3>${t('stat_duels')}</h3><table class="lb">${duels}</table>` : ''}
       <h3>${t('achievements_title')} (${progress.achievements.length}/${ACHIEVEMENTS.length})</h3>
       <div class="achs">${achs}</div>
-      <button class="mbtn" data-act="back">← ${t('back')}</button>
+      ${backButton()}
     `);
     this.bind({ back: () => this.showMain() });
   }
 
   showResults(d: ResultData) {
     const def = findTrack(d.trackId);
-    let body = '';
-    if (d.mode === 'drift') {
-      body = `
-        <div class="medal">${d.driftGrade ?? ''}</div>
-        <div style="font-size:34px;font-weight:800">${(d.driftScore ?? 0).toLocaleString('id')}</div>
-        <div style="opacity:.8">${t('drift_best')}: ${(d.driftBest ?? 0).toLocaleString('id')}</div>`;
-    } else if (d.mode === 'rush') {
-      body = `
-        <div class="medal">⏱</div>
-        <div style="font-size:34px;font-weight:800">${d.rushGates ?? 0} ${t('rush_gates')}</div>
-        <div style="opacity:.8">${t('rush_best')}: ${d.rushBest ?? 0}</div>`;
-    } else if (d.mode === 'race' && d.standings) {
-      body = `<table class="lb">${d.standings.map((s, i) =>
-        `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${gapLabel(s.gap, i)}</td></tr>`).join('')}</table>`;
-      if (d.playerWon) body = `<div class="winbadge">🏆 ${t('finish')}</div>` + body;
-    } else {
-      const best = Math.min(...d.lapTimes);
-      body = `<table class="lb">${d.lapTimes.map((ms, i) => {
-        const delta = ms - best;
-        const cls = delta === 0 ? 'good' : '';
-        return `<tr class="${cls}"><td>${t('lap')} ${i + 1}</td><td>${formatTime(ms)}</td>` +
-          `<td>${delta === 0 ? '✦' : '+' + (delta / 1000).toFixed(3)}</td></tr>`;
-      }).join('')}</table>`;
-    }
+    const { headline, body } = resultView(d);
     this.show(`
-      <h2>${t('results')} — ${def.name}</h2>
-      ${d.newRecord ? `<div class="record">⭐ ${t('new_record')}</div>` : ''}
-      ${d.medal ? `<div class="medal">${MEDAL_ICON[d.medal]}</div>` : ''}
+      <div class="verdict painted">${headline}<small>${def.name}</small></div>
+      ${d.newRecord ? `<div class="bigmedal">${icon('star')}${t('new_record')}</div>` : ''}
+      ${d.medal ? `<div class="bigmedal">${medalIcon(d.medal)}${t(`medal_${d.medal}`)}</div>` : ''}
       ${body}
       <div class="mrow">
         ${d.championship
           ? `<button class="mbtn primary" data-act="season">${t('season_continue')}</button>`
-          : `<button class="mbtn primary" data-act="retry">🔁 ${t('retry')}</button>
-             <button class="mbtn" data-act="menu">🏠 ${t('to_menu')}</button>`}
+          : `<button class="mbtn primary" data-act="retry">${icon('reset')}${t('retry')}</button>
+             <button class="mbtn" data-act="menu">${icon('home')}${t('to_menu')}</button>`}
       </div>
     `);
     this.bind({
@@ -519,10 +505,10 @@ export class Menu {
 
   showPause() {
     this.show(`
-      <h2>⏸ ${t('paused')}</h2>
-      <button class="mbtn primary" data-act="resume">▶ ${t('resume')}</button>
-      <button class="mbtn" data-act="photo">${t('photo')}</button>
-      <button class="mbtn" data-act="menu">🏠 ${t('to_menu')}</button>
+      <h2 class="painted">${t('paused')}</h2>
+      <button class="mbtn primary" data-act="resume">${icon('play')}${t('resume')}</button>
+      <button class="mbtn" data-act="photo">${icon('photo')}${t('photo')}</button>
+      <button class="mbtn" data-act="menu">${icon('home')}${t('to_menu')}</button>
     `);
     this.bind({
       resume: () => this.cb.onResume(),
@@ -550,7 +536,7 @@ export class Menu {
 
 const DIFFICULTIES: Difficulty[] = ['easy', 'med', 'hard'];
 const WEATHERS: WeatherPlan[] = ['dry', 'dynamic', 'rain'];
-const WEATHER_ICON: Record<WeatherPlan, string> = { dry: '☀️', dynamic: '🌦️', rain: '🌧️' };
+const WEATHER_ICON: Record<WeatherPlan, IconName> = { dry: 'sun', dynamic: 'clouds', rain: 'rain' };
 
 const pill = (group: string, val: string, label: string, on: boolean) =>
   `<button class="tab ${on ? 'on' : ''}" data-pill="${group}:${val}">${label}</button>`;
@@ -560,8 +546,8 @@ function calendarTable(season: Season): string {
   return `<table class="lb">${CALENDAR.map((round, i) => {
     const winner = season.results[i]?.[0];
     const next = i === season.results.length && i > 0;
-    return `<tr class="${next ? 'me' : ''}"><td>${i + 1}</td><td>${WEATHER_ICON[round.weather]} ${findTrack(round.trackId).name}</td>
-      <td>${winner ? `🥇 ${escapeHtml(driverName(winner))}` : `${ROUND_LAPS} ${t('lap')}`}</td></tr>`;
+    return `<tr class="${next ? 'me' : ''}"><td>${i + 1}</td><td>${icon(WEATHER_ICON[round.weather])} ${findTrack(round.trackId).name}</td>
+      <td>${winner ? `${medalIcon('gold')} ${escapeHtml(driverName(winner))}` : `${ROUND_LAPS} ${t('lap')}`}</td></tr>`;
   }).join('')}</table>`;
 }
 
@@ -569,6 +555,43 @@ function calendarTable(season: Season): string {
 function gapLabel(gap: Standing['gap'], place: number): string {
   if (gap.laps > 0) return `+${gap.laps} ${t('lap')}`;
   return place === 0 ? formatTime(gap.ms) : `+${(gap.ms / 1000).toFixed(1)}s`;
+}
+
+const navItem = (act: string, name: IconName, label: string) => `<button data-act="${act}">${icon(name)}${label}</button>`;
+const backButton = () => `<button class="mbtn" data-act="back">${icon('left')}${t('back')}</button>`;
+
+/** Judul besar + rincian layar hasil, sesuai mode yang baru selesai. */
+function resultView(d: ResultData): { headline: string; body: string } {
+  if (d.mode === 'drift') {
+    return {
+      headline: `${t('grade')} ${d.driftGrade ?? '-'}`,
+      body: resultTable([[t('drift_score'), (d.driftScore ?? 0).toLocaleString('id')], [t('drift_best'), (d.driftBest ?? 0).toLocaleString('id')]]),
+    };
+  }
+  if (d.mode === 'rush') {
+    return { headline: `${d.rushGates ?? 0} ${t('rush_gates')}`, body: resultTable([[t('rush_best'), String(d.rushBest ?? 0)]]) };
+  }
+  if (d.mode === 'race' && d.standings) {
+    const place = d.standings.findIndex((s) => s.you) + 1;
+    return {
+      headline: place <= 3 ? t('place', { n: String(place) }) : t('results'),
+      body: `<table class="lb">${d.standings.map((s, i) =>
+        `<tr class="${s.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(s.name)}</td><td>${gapLabel(s.gap, i)}</td></tr>`).join('')}</table>`,
+    };
+  }
+  const best = Math.min(...d.lapTimes);
+  return {
+    headline: t('results'),
+    body: `<table class="lb">${d.lapTimes.map((ms, i) => {
+      const delta = ms - best;
+      return `<tr class="${delta === 0 ? 'good' : ''}"><td>${t('lap')} ${i + 1}</td><td>${formatTime(ms)}</td>`
+        + `<td>${delta === 0 ? icon('star') : `+${(delta / 1000).toFixed(3)}`}</td></tr>`;
+    }).join('')}</table>`,
+  };
+}
+
+function resultTable(rows: [string, string][]): string {
+  return `<table class="lb">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
 }
 
 function modeRow(act: string, title: string, desc: string): string {

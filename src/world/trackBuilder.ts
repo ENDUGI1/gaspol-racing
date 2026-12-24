@@ -4,10 +4,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCity } from './city';
 import { buildCones, buildRamps, type Cone } from './obstacles';
 import { flatRibbon, pointBeside, tint } from './ribbon';
+import { buildStructures } from './structures';
 import { Terrain } from './terrain';
 import { asphaltTexture, rubberTexture, wetRoughnessTexture } from './textures';
 import { TrackData, TRACK_SAMPLES as N, UP } from './TrackData';
-import { buildBarriers, buildCatchFence, buildCrowd, buildGantry, buildKitProps, NightLights, WALL_GAP } from './trackside';
+import { buildBarriers, buildCatchFence, buildCrowd, buildGantry, NightLights, WALL_GAP } from './trackside';
 import type { TrackDef, TrackTheme } from './tracks';
 import { buildVegetation } from './vegetation';
 import { roadWetness } from './worldClock';
@@ -31,7 +32,7 @@ export function createTrack(world: RAPIER.World, scene: THREE.Scene, def: TrackD
   buildBarriers(track, scene);
   buildCatchFence(track, scene);
   buildGantry(track, scene);
-  buildKitProps(track, scene); // dulu, supaya vegetasi & kota tahu tempat yang sudah terpakai
+  buildStructures(track, scene); // dulu, supaya vegetasi & kota tahu tempat yang sudah terpakai
   buildCrowd(track, scene, detailed ? 260 : 90);
 
   const terrain = new Terrain(track);
@@ -54,6 +55,8 @@ function buildGroundCollider(world: RAPIER.World): void {
   world.createCollider(RAPIER.ColliderDesc.cuboid(400, 0.5, 400).setFriction(1.0), body);
 }
 
+const WALL_COLLIDER_HEIGHT = 8;
+
 function buildWallColliders(track: TrackData, world: RAPIER.World): void {
   const STEP = 4;
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
@@ -64,8 +67,9 @@ function buildWallColliders(track: TrackData, world: RAPIER.World): void {
       const q = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(b.x - a.x, b.z - a.z));
       world.createCollider(
         // Collider sengaja saling tumpang tindih sedikit supaya tidak ada celah
-        RAPIER.ColliderDesc.cuboid(0.3, 0.7, a.distanceTo(b) / 2 + 0.4)
-          .setTranslation((a.x + b.x) / 2, 0.7, (a.z + b.z) / 2)
+        // & jauh lebih tinggi dari dindingnya: mobil yang terbang dari ramp tidak lolos ke luar sirkuit
+        RAPIER.ColliderDesc.cuboid(0.3, WALL_COLLIDER_HEIGHT / 2, a.distanceTo(b) / 2 + 0.4)
+          .setTranslation((a.x + b.x) / 2, WALL_COLLIDER_HEIGHT / 2, (a.z + b.z) / 2)
           .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
           .setFriction(0.1),
         body

@@ -184,6 +184,15 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Rekor lawan rival**, gelar juara, dan 2 achievement baru
 - [x] Tombol ULANGI memakai pengaturan balapan yang sama
 
+## 🎨 v0.9 — Punya Karakter Sendiri
+
+- [x] **Handling arcade baru** — drift yang bisa ditahan & diatur sudutnya, dorongan saat keluar drift, girboks 6 percepatan, bodi limbung, kamera lebih hidup
+- [x] **8 mobil buatan sendiri** lewat kode (5 pemain, 3 lawan) dengan livery, pelat nomor, velg, dan api nitro dari knalpotnya
+- [x] **Bangunan buatan sendiri** — tribun, pit, warung kopi, billboard, lampu, umbul-umbul berkibar
+- [x] **Aset unduhan dikeluarkan** dari game
+- [x] **Identitas UI baru** bergaya spanduk warung: font, warna, ikon, HUD, semua layar menu, tata letak HP tegak & rebah
+- [x] **Rekor dimulai dari nol** — fisika berubah, waktu lama tidak sebanding (data lama tidak dihapus)
+
 ### Kandidat berikutnya
 - [ ] Izinkan `malam` & sirkuit terbalik di tabel leaderboard global (sekarang ditolak database)
 - [ ] Rekam ulang `public/gameplay.gif` dengan grafis baru
@@ -191,4 +200,4 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 
 ---
 
-**Status:** v0.8 ✅. Riwayat sebelumnya ada di log git.
+**Status:** v0.9 ✅. Riwayat sebelumnya ada di log git.

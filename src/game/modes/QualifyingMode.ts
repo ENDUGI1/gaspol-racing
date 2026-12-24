@@ -1,3 +1,4 @@
+import type { HudStatus } from '../../ui/hud';
 import { BaseMode, type ModeHost } from './GameMode';
 import { botsFor } from './RaceVsAiMode';
 import { estimateLapMs } from '../../entities/Bot';
@@ -28,8 +29,8 @@ export class QualifyingMode extends BaseMode {
     }, 1800);
   }
 
-  hudStatus(): string {
-    return `⏱ ${t('quali_lap')}`;
+  hudStatus(): HudStatus {
+    return { main: t('quali_lap') };
   }
 
   private estimatedBotLapTimes(): number[] {

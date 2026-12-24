@@ -4,10 +4,13 @@
 //   __harness.drive(60)                 -> kemudikan pemain 60 detik waktu-game
 // Semua berjalan lewat fastForward (60 FPS tetap), jadi hasilnya tak bergantung kecepatan browser.
 
+import { carSheet, planSheet } from './contactSheet';
+import { runLab } from './handlingLab';
+
 interface DebugGame {
   state: string;
   session: {
-    track: { samples: { x: number; z: number }[]; nearestIndex(p: unknown): number };
+    track: { samples: { x: number; z: number }[]; nearestIndex(p: unknown): number; lapLength: number };
     car: { group: { position: { x: number; z: number } }; forwardDir(): { x: number; z: number }; speedKmh(): number; consumeCrash(): number };
     bots: { totalProgress(): number; car: { consumeCrash(): number } }[];
     playerProgress(): number;
@@ -84,6 +87,24 @@ function race(trackId: string, difficulty: string, laps = 2, targetKmh = 70) {
   };
 }
 
-(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race };
+/** Ukur AI: kemajuan, kecepatan rata-rata (m/s), dan daftar tabrakan "bot detik keras fraksi-lap". */
+function bots(trackId: string, seconds = 45, weather = 'dry', difficulty = 'hard'): string {
+  const g = game();
+  g.start({ trackId, carId: 'merah', mode: 'race', opts: { laps: 9, difficulty, quali: false, weather } });
+  g.fastForward(3.6);
+  const s = g.session!;
+  const crashes: string[] = [];
+  for (let k = 0; k < seconds * 20; k++) {
+    steer(75, false);
+    g.fastForward(0.05);
+    s.bots.forEach((b, i) => {
+      const c = b.car.consumeCrash();
+      if (c > 0.3) crashes.push(`${i} ${(k / 20).toFixed(1)}s ${c.toFixed(1)} @${(b.totalProgress() % 1).toFixed(2)}`);
+    });
+  }
+  const mps = s.bots.map((b) => ((b.totalProgress() * s.track.lapLength) / seconds).toFixed(1));
+  return `${trackId} ${weather} ${difficulty} | m/s ${mps.join(' ')} | ${crashes.join(', ') || 'tanpa tabrakan'}`;
+}
 
-export {};
+(window as unknown as Record<string, unknown>).__harness = { setKey, steer, drive, race, bots, carSheet, planSheet };
+(window as unknown as Record<string, unknown>).__lab = runLab;

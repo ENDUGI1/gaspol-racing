@@ -84,11 +84,8 @@ export class VehicleFx {
 
   private exhaust(car: Car, velocity: THREE.Vector3): void {
     const back = car.forwardDir();
-    const right = car.rightDir();
-    for (const side of [-0.42, 0.42]) {
-      const at = car.group.position.clone().addScaledVector(back, -2.02).addScaledVector(right, side);
-      at.y -= 0.38;
-      this.flame.emit(at, velocity.clone().addScaledVector(back, -4), 0.8, 0.08);
+    for (const side of [1, -1] as const) {
+      this.flame.emit(car.visual.exhaustWorld(side), velocity.clone().addScaledVector(back, -4), 0.8, 0.08);
     }
   }
 }

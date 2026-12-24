@@ -1,3 +1,4 @@
+import type { Dock } from '../ui/menu';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -103,14 +104,14 @@ export class RenderPipeline {
     this.scene = null;
   }
 
-  /** Geser titik pusat gambar ke tengah area layar yang tidak tertutup panel menu; 0 = normal. */
-  frameBesidePanel(panelWidth: number): void {
+  /** Geser titik pusat gambar ke tengah area layar yang tidak tertutup panel menu. */
+  frameBesidePanel(panel: Dock): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (panelWidth <= 0) {
+    if (panel.width <= 0) {
       if (this.camera.view) this.camera.clearViewOffset();
-    } else if (h > w) this.camera.setViewOffset(w, h, 0, h * 0.24, w, h);
-    else this.camera.setViewOffset(w, h, -panelWidth / 2, 0, w, h);
+    } else if (h > w) this.camera.setViewOffset(w, h, 0, panel.height / 2, w, h);
+    else this.camera.setViewOffset(w, h, -panel.width / 2, 0, w, h);
   }
 
   /** Kekuatan blur kecepatan, 0..1. */

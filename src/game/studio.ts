@@ -1,30 +1,33 @@
 import * as THREE from 'three';
 import { glowTexture } from '../world/textures';
+import type { Dock } from '../ui/menu';
 import type { SceneLook } from './RenderPipeline';
 
 /** Pemandangan di balik panel menu yang bukan balapan (garasi, podium). */
 export interface MenuStage {
   readonly scene: THREE.Scene;
   readonly look: SceneLook;
-  /** @param panelWidth lebar panel UI di kiri (px) */
-  update(dt: number, panelWidth: number): void;
+  /** @param panel area yang ditutup panel UI: di kiri, atau di bawah saat layar tegak */
+  update(dt: number, panel: Dock): void;
   leave(): void;
 }
 
-export const STUDIO_LOOK: SceneLook = { exposure: 1.05, ambient: 0.9, buildEnvironment: studioEnvironment };
+export const STUDIO_LOOK: SceneLook = { exposure: 0.95, ambient: 0.7, buildEnvironment: studioEnvironment };
+
+const NIGHT_INDIGO = 0x120e2c;
 
 /** Lantai mengilap, tabung lampu di dinding belakang, dan dua lampu sorot. */
 export function buildStudio(): THREE.Scene {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090d14);
-  scene.fog = new THREE.Fog(0x090d14, 9, 24);
+  scene.background = new THREE.Color(NIGHT_INDIGO);
+  scene.fog = new THREE.Fog(NIGHT_INDIGO, 9, 24);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(26, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x0c1119, roughness: 0.28, metalness: 0.5, transparent: true, opacity: 0.86 })
+    new THREE.MeshStandardMaterial({ color: 0x15112f, roughness: 0.28, metalness: 0.5, transparent: true, opacity: 0.86 })
   );
   const pool = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2).translate(0, 0.006, 0),
-    new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0x27394f, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0x3a3478, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   );
   scene.add(floor, pool);
 
@@ -38,9 +41,9 @@ export function buildStudio(): THREE.Scene {
     scene.add(bar);
   }
 
-  const key = new THREE.SpotLight(0xfff0dc, 210, 22, 0.55, 0.8, 1.8);
+  const key = new THREE.SpotLight(0xfff0dc, 95, 22, 0.55, 0.8, 1.8);
   key.position.set(4.5, 6, 5);
-  const rim = new THREE.SpotLight(0x7fc4ff, 260, 22, 0.6, 0.8, 1.8);
+  const rim = new THREE.SpotLight(0x7fc4ff, 170, 22, 0.6, 0.8, 1.8);
   rim.position.set(-6, 4.5, -5);
   scene.add(key, key.target, rim, rim.target);
   return scene;

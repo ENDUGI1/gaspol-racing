@@ -32,9 +32,9 @@ export class Tutorial {
     if (this.step >= STEPS.length) {
       progress.tutorialDone = true;
       saveProgress();
-      this.hud.showToast(t('tut_done'));
+      this.hud.showToast(t('tut_done'), 'check');
     } else if (tm.now - this.lastHintAt > HINT_REPEAT_MS) {
-      this.hud.showToast(t(STEPS[this.step].hint));
+      this.hud.showToast(t(STEPS[this.step].hint), 'bulb');
       this.lastHintAt = tm.now;
     }
   }

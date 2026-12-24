@@ -1,4 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { loadFonts } from '../core/fonts';
+import { hydrateIcons, icon } from '../ui/icons';
+import { CAR_TUNING } from '../entities/carTuning';
 import { RenderPipeline } from './RenderPipeline';
 import { CameraRig } from './CameraRig';
 import { PhotoMode } from './PhotoMode';
@@ -31,7 +34,6 @@ import { BOT_SKILLS } from '../entities/Bot';
 import { equippedCar } from '../data/garage';
 import { findTrack, TRACKS, type TrackDef } from '../world/tracks';
 import { trackSelfTooClose } from '../world/TrackData';
-import { preloadAssets, resolveKitModels } from '../world/models';
 import { progress, saveProgress, trackProgress } from '../data/progress';
 import { nextRound, playerGridSlot, ROUND_LAPS, seasonTable } from '../data/championship';
 import { settings } from '../data/settings';
@@ -114,7 +116,7 @@ export class Game implements ModeHost {
     this.buttonEditor = new ButtonLayoutEditor(this.input);
     this.menu = this.createMenu();
 
-    onAchievement((text) => this.hud.showToast(text));
+    onAchievement((text, icon) => this.hud.showToast(text, icon));
     this.bindGlobalUi();
     if (DEV) this.exposeDebugHook();
   }
@@ -123,12 +125,9 @@ export class Game implements ModeHost {
   async boot(): Promise<void> {
     const overlay = document.getElementById('overlay')!;
     const button = document.getElementById('overlay-go')!;
-    await RAPIER.init();
-    await preloadAssets((done, total) => {
-      button.textContent = `MEMUAT ASET ${Math.round((done / total) * 100)}%`;
-    });
-    await resolveKitModels();
-    button.textContent = 'MULAI 🏁';
+    await Promise.all([RAPIER.init(), loadFonts()]);
+    hydrateIcons();
+    button.textContent = t('setup_go');
     button.classList.remove('loading');
     overlay.addEventListener('click', () => {
       this.audio.start();
@@ -206,7 +205,7 @@ export class Game implements ModeHost {
     this.pipeline.attach(session.scene, session.look);
     this.audioDirector.reset();
     this.hud.setTrack(session.track);
-    this.pipeline.frameBesidePanel(0);
+    this.pipeline.frameBesidePanel({ width: 0, height: 0 });
     this.cameraRig.snapBehind(session.car);
     if (!request.customDef) this.tracker.markTrackPlayed(request.trackId);
 
@@ -277,8 +276,8 @@ export class Game implements ModeHost {
 
   private updateBackdrop(dt: number): void {
     if (this.stage) {
-      this.stage.update(dt, this.menu.dockWidth);
-      this.pipeline.frameBesidePanel(this.menu.dockWidth);
+      this.stage.update(dt, this.menu.dock);
+      this.pipeline.frameBesidePanel(this.menu.dock);
       return;
     }
     const session = this.session;
@@ -292,7 +291,7 @@ export class Game implements ModeHost {
   /** Kamera siaran TV: dipakai demo di menu dan setelah finis. */
   private updateBroadcast(dt: number, session: RaceSession): void {
     this.tv.update(dt, session.car, session.track);
-    this.pipeline.frameBesidePanel(this.menu.dockWidth);
+    this.pipeline.frameBesidePanel(this.menu.dock);
     session.updateWorld(dt);
     this.pipeline.setSpeedBlur(0);
   }
@@ -332,7 +331,7 @@ export class Game implements ModeHost {
   private cycleCamera(): void {
     const mode = this.cameraRig.cycle();
     this.fitCockpit();
-    this.hud.showToast(`🎥 ${t('camera')}: ${mode}`);
+    this.hud.showToast(t(`cam_${mode}`), 'camera');
   }
 
   // ---------- Game loop ----------
@@ -431,8 +430,7 @@ export class Game implements ModeHost {
 
   /** Tepi layar tertarik saat nitro / boost, dan tipis-tipis di kecepatan puncak. */
   private speedBlur(session: RaceSession, tm: Telemetry): number {
-    const boosting = session.car.nitroActive || session.car.boostTime > 0;
-    const target = Math.max(0, (tm.speedKmh - 85) / 90) + (boosting ? 0.55 : 0);
+    const target = Math.max(0, (tm.speedKmh - 90) / 110) + (session.car.boosting ? 0.6 : 0);
     this.blur += (Math.min(1, target) - this.blur) * Math.min(1, tm.dt * 5);
     return this.blur;
   }
@@ -441,13 +439,13 @@ export class Game implements ModeHost {
     const car = session.car;
     if (car.flippedTime > FLIP_RESET_S) {
       car.reset();
-      this.hud.showToast('🔄');
+      this.hud.showToast(t('back_on_track'), 'reset');
     }
     const lap = session.lapTimer;
     lap.update(car.group.position, tm.now, tm.speedKmh / 3.6, tm.dt);
     if (lap.started) this.sectors?.update(lap.fraction, lap.current);
     const change = session.weather.consumeEvent();
-    if (change) this.hud.showToast(t(change === 'rain' ? 'weather_rain_start' : 'weather_rain_stop'));
+    if (change) this.hud.showToast(t(change === 'rain' ? 'weather_rain_start' : 'weather_rain_stop'), change === 'rain' ? 'rain' : 'clouds');
     this.tracker.update(car, tm);
     this.stuckHint.update(tm);
     mode.update(tm);
@@ -485,8 +483,10 @@ export class Game implements ModeHost {
       haptic(120, 0.3, 0.5);
     }
     if (tm.nitroStarted) {
-      this.cameraRig.punchFov(4);
-      haptic(90, 0.2, 0.4);
+      this.cameraRig.punchFov(8);
+      this.cameraRig.addTrauma(0.3);
+      this.audio.whoosh();
+      haptic(140, 0.4, 0.7);
     }
   }
 
@@ -502,6 +502,8 @@ export class Game implements ModeHost {
       status: mode.hudStatus(tm.now),
       nitroCharge: car.nitroCharge,
       nitroActive: car.nitroActive,
+      driftCharge: car.drifting ? car.driftTime / CAR_TUNING.driftBoost.fullAt : null,
+      driftReadyAt: CAR_TUNING.driftBoost.minDrift / CAR_TUNING.driftBoost.fullAt,
       dots,
       standings: mode.liveStandings(),
       sectors: mode.showSectors && this.sectors ? this.sectors.splits : [],
@@ -584,7 +586,7 @@ export class Game implements ModeHost {
 
   private bindGlobalUi(): void {
     document.getElementById('btn-mute')!.addEventListener('click', (e) => {
-      (e.currentTarget as HTMLElement).innerHTML = this.audio.toggleMute() ? '&#128263;' : '&#128266;';
+      (e.currentTarget as HTMLElement).innerHTML = icon(this.audio.toggleMute() ? 'mute' : 'sound');
     });
     // Pause otomatis saat tab disembunyikan (kecuali mode dev)
     document.addEventListener('visibilitychange', () => {

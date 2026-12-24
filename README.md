@@ -2,22 +2,23 @@
 
 [![CI](https://github.com/ENDUGI1/gaspol-racing/actions/workflows/ci.yml/badge.svg)](https://github.com/ENDUGI1/gaspol-racing/actions)
 
-![Balapan di Neon Malam](docs/neon-malam.jpg)
+![Start di GP Nusantara](docs/gp-start.jpg)
 
-| Garasi 3D | Kokpit | Siaran TV setelah finis |
+| Garasi 3D | Kokpit | Time trial lawan ghost |
 |---|---|---|
-| ![Garasi](docs/garasi.jpg) | ![Kokpit](docs/kokpit.jpg) | ![Hasil balapan](docs/pantai.jpg) |
+| ![Garasi](docs/garasi.jpg) | ![Kokpit](docs/kokpit.jpg) | ![Pantai Sunset](docs/pantai.jpg) |
 
-| Hujan di Neon Malam | Podium kejuaraan |
-|---|---|
-| ![Hujan malam](docs/hujan-malam.jpg) | ![Podium](docs/podium.jpg) |
+| Drift di Neon Malam | Hujan di Neon Malam | Podium kejuaraan |
+|---|---|---|
+| ![Drift malam](docs/neon-malam.jpg) | ![Hujan malam](docs/hujan-malam.jpg) | ![Podium](docs/podium.jpg) |
 
 Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **desktop maupun HP** tanpa install apa pun. Bisa juga di-install sebagai aplikasi (PWA) dan dimainkan offline.
 
 ## Fitur
 
-- 🏎️ Fisika mobil sungguhan (raycast vehicle: suspensi, penggerak roda belakang, rem tangan drift) dengan interpolasi render yang mulus di layar 60–120 Hz
-- 🚙 **Model 3D asli** — 5 mobil pemain + bot polisi/warga (roda berputar & belok), tribun, pit, billboard, lampu jalan dari Kenney Racing Kit
+- 🏎️ **Handling arcade yang berkarakter**: ketuk rem tangan untuk masuk drift, tahan sudutnya dengan gas dan setir, lepas untuk dorongan ekstra. Girboks 6 percepatan, bodi limbung mengikuti beban, di atas fisika raycast vehicle Rapier
+- 🚙 **Semua model dibuat sendiri lewat kode**: 5 mobil pemain, 3 mobil lawan (Patroli, Angkot 07, Badak V8), tribun, pit, warung kopi, billboard, umbul-umbul. Nol unduhan model 3D
+- 🎨 **Identitas visual spanduk warung**: huruf lukis, waktu lap di pelat nomor, tiket tantangan harian, ikon gambar sendiri
 - 🗺️ **4 dunia berbeda**: taman GP Nusantara, pulau Pantai Sunset (laut, palem, ramp lompatan), Pegunungan Hujan (aspal basah, kabut, pinus), dan kota **Neon Malam** (gedung menyala, papan LED)
 - 👑 **Mode Kejuaraan**: 5 seri dengan poin 10-6-4-2, grid terbalik menurut klasemen, podium di akhir musim; progres musim tersimpan
 - 🌦️ **Cuaca dinamis**: hujan bisa turun dan reda di tengah balapan; aspal membasah lalu mengering perlahan, cengkeraman dan gaya AI ikut berubah
@@ -30,7 +31,6 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🏆 **Balapan vs 3 AI** dengan **kualifikasi**, pilihan lap (1/3/5), kesulitan (Mudah/Sedang/Sulit), **slipstream/drafting**, dan delta antar-lap ala F1
 - 💨 **Mode Drift** berskor (grade D–S) dan **Checkpoint Rush** (kejar gerbang waktu)
 - 🎖 **Karir Rookie → Pro → Legend** — 9 tantangan berjenjang; kelima mobil (termasuk Hyper F1 & Rajawali 4x4 offroad) terbuka sejak awal
-- ⚡ **Mini-turbo** ala kart — drift dengan rem tangan, lepas tepat di tikungan untuk dorongan ekstra
 - 🚦 **Start lampu ala F1** — lima lampu merah menyala lalu padam serentak, plus lampu rem mobil yang benar-benar menyala
 - 🏁 **Time Trial** lawan ghost sendiri atau **unduh ghost juara dunia** dari leaderboard
 - 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 10 achievements
@@ -39,9 +39,9 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 📷 **Foto mode** — kamera bebas + unduh screenshot
 - 🎥 4 mode kamera termasuk kokpit setir kanan dengan **kaca spion yang benar-benar memantulkan lawan** di belakang
 - 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
-- 🔊 Mesin 5-speed dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
+- 🔊 Mesin 6 percepatan dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
 - 📱 Kontrol fleksibel: keyboard, tombol sentuh (posisi bisa digeser), joystick, **tilt**, dan **gamepad**
-- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline (model 3D ikut tersimpan)
+- 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline
 
 ## Kontrol
 
@@ -51,7 +51,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 | Rem / mundur | `S` / `↓` | tombol ⏹ | LT |
 | Belok | `A`/`D` / `←`/`→` | tombol ◀ ▶ / tilt | stik kiri |
 | Nitro | `Shift` | tombol 🔥 | A |
-| Rem tangan | `Spasi` | — | B |
+| Drift (rem tangan) | `Spasi` | tombol Drift | B |
 | Ganti kamera | `C` | tombol 🎥 | Y |
 | Spion | `V` (tahan) | — | — |
 | Reset mobil | `R` | tombol ⟲ | X |
@@ -94,15 +94,18 @@ src/
 ├── core/                   utilitas murni: storage, i18n, format waktu, konstanta, link sirkuit
 ├── data/                   data pemain yang tersimpan: setelan, progres, achievement, karir, kejuaraan, daily
 ├── entities/
-│   ├── Car.ts              fisika kendaraan (gas, setir, drift, nitro, mini-turbo)
-│   ├── CarVisual.ts        tampilan mobil (model 3D, roda, lampu rem, penyok)
-│   ├── carPaint.ts         material PBR & warna cat
+│   ├── Car.ts              fisika kendaraan (gas, setir, nitro)
+│   ├── DriftController.ts  masuk, menahan, dan keluar dari drift
+│   ├── Gearbox.ts          perpindahan gigi & putaran mesin
+│   ├── body/               bentuk mobil prosedural: penampang bodi, velg, mobil formula
+│   ├── CarVisual.ts        perakitan mobil (bodi, roda, limbung, lampu rem, penyok)
+│   ├── carPaint.ts         material PBR, warna cat & livery
 │   ├── Cockpit.ts          interior kamera kokpit
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
 ├── world/                  sirkuit (TrackData, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
-│                           vegetation, city), tekstur prosedural, model 3D, partikel, gerbang rush
+│                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush
 ├── game/
 │   ├── Game.ts             state machine + game loop (orkestrator)
 │   ├── RaceSession.ts      dunia satu balapan: fisika, sirkuit, mobil, bot, efek
@@ -116,10 +119,10 @@ src/
 │   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Championship, Qualifying, Drift, Rush
 │   └── systems/            Countdown (lampu F1), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
-├── ui/                     HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
+├── ui/                     style.css, ikon SVG, HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
 └── services/               audio (WebAudio) & leaderboard (Supabase)
 ```
 
 ## Kredit
 
-Dibuat oleh **DREZANTARA** (anfauzan_). Properti sirkuit & mobil formula: [Kenney Racing Kit](https://kenney.nl) (CC0). Mobil lainnya: car pack low-poly pihak ketiga.
+Dibuat oleh **DREZANTARA** (anfauzan_). Mobil, bangunan, tekstur, ikon, dan suara dibuat sendiri lewat kode. Font: [Anybody](https://fonts.google.com/specimen/Anybody) dan [Overpass](https://fonts.google.com/specimen/Overpass) (SIL OFL).

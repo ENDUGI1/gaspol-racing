@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CarVisual } from '../entities/CarVisual';
 import type { CarPreset } from '../entities/carPresets';
-import { CAR_FLOOR_Y } from '../world/models';
+import type { Dock } from '../ui/menu';
+import { CAR_FLOOR_Y } from '../entities/carTuning';
 import { buildStudio, STUDIO_LOOK, type MenuStage } from './studio';
 
 const SPIN_SPEED = 0.32;
@@ -51,8 +52,7 @@ export class Showroom implements MenuStage {
     this.mirror?.setPaint(preset.color);
   }
 
-  /** @param panelWidth lebar panel UI di kiri (px); mobil digeser ke ruang kosong di sebelahnya */
-  update(dt: number, panelWidth: number): void {
+  update(dt: number, panel: Dock): void {
     if (this.dragX === null) this.angle += dt * SPIN_SPEED;
     this.entrance = Math.min(1, this.entrance + dt * 1.6);
     const ease = 1 - Math.pow(1 - this.entrance, 3);
@@ -60,10 +60,14 @@ export class Showroom implements MenuStage {
 
     // Mundur secukupnya supaya mobil muat di area kosong, di rasio layar apa pun
     const portrait = window.innerHeight > window.innerWidth;
-    const freeWidth = window.innerWidth - (portrait ? 0 : panelWidth);
+    const freeWidth = window.innerWidth - (portrait ? 0 : panel.width);
     const halfFov = THREE.MathUtils.degToRad(FOV / 2);
     const fit = CAR_HALF_SPAN / (Math.tan(halfFov) * (freeWidth / window.innerHeight));
     const dist = Math.max(7.2, fit) + (1 - ease) * 2.2;
+    // Di layar tegak kameranya mundur jauh; kabut ikut mundur supaya mobil tidak tenggelam
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = dist + 2;
+    fog.far = dist + 17;
     this.camera.fov = FOV;
     this.camera.position.set(0, dist * 0.2 + (1 - ease) * 0.7, dist);
     this.camera.lookAt(0, 0.55, 0);
@@ -77,6 +81,6 @@ export class Showroom implements MenuStage {
 function glowRing(): THREE.Mesh {
   return new THREE.Mesh(
     new THREE.RingGeometry(PLATFORM_RADIUS, PLATFORM_RADIUS + 0.05, 96).rotateX(-Math.PI / 2).translate(0, 0.012, 0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4438).multiplyScalar(2.6) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc21a).multiplyScalar(2.6) })
   );
 }

@@ -1,4 +1,4 @@
-import type { Hud, MapDot, TowerRow } from '../../ui/hud';
+import type { Hud, MapDot, TowerRow, HudStatus } from '../../ui/hud';
 import type { GameAudio } from '../../services/audio';
 import type { BotSkill } from '../../entities/Bot';
 import type { RaceSession } from '../RaceSession';
@@ -43,7 +43,7 @@ export interface GameMode {
   /** Dipanggil tiap frame selama balapan berlangsung. */
   update(tm: Telemetry): void;
   /** Teks status besar di tengah atas HUD (posisi, skor, timer). */
-  hudStatus(now: number): string | null;
+  hudStatus(now: number): HudStatus | null;
   extraMapDots(): MapDot[];
   /** Klasemen langsung untuk papan di kiri layar; kosong = tidak ada. */
   liveStandings(): TowerRow[];
@@ -64,7 +64,7 @@ export abstract class BaseMode implements GameMode {
   onLapStart(_now: number): void {}
   onLapComplete(_ms: number): void {}
   update(_tm: Telemetry): void {}
-  hudStatus(_now: number): string | null { return null; }
+  hudStatus(_now: number): HudStatus | null { return null; }
   extraMapDots(): MapDot[] { return []; }
   liveStandings(): TowerRow[] { return []; }
 }

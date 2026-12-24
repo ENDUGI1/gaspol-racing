@@ -6,16 +6,6 @@ export const TRACK_SAMPLES = 512;
 export const UP = new THREE.Vector3(0, 1, 0);
 const N = TRACK_SAMPLES;
 
-/** Target medali (ms) dihitung dari panjang lintasan — skala otomatis antar sirkuit */
-export function medalTargets(track: TrackData): { gold: number; silver: number; bronze: number } {
-  const len = track.lapLength;
-  return {
-    gold: Math.round((len / 21) * 1000),
-    silver: Math.round((len / 18) * 1000),
-    bronze: Math.round((len / 15) * 1000),
-  };
-}
-
 export class TrackData {
   samples: THREE.Vector3[] = [];
   tangents: THREE.Vector3[] = [];

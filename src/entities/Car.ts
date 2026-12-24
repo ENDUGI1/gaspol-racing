@@ -3,14 +3,30 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { InputState } from '../ui/input';
 import type { TrackData } from '../world/TrackData';
 import type { CarPreset } from './carPresets';
-import { CAR_TUNING as CFG, GEAR_LIMITS } from './carTuning';
+import { CAR_TUNING as CFG } from './carTuning';
 import { CarVisual } from './CarVisual';
+import { DriftController, type DriftForces } from './DriftController';
+import { Gearbox } from './Gearbox';
 
 export interface Surface { onGrass: boolean; gripMul: number; slipstream?: boolean }
 export interface Spawn { pos: THREE.Vector3; yaw: number }
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const RIGHT = new THREE.Vector3(-1, 0, 0);
+const WHEELBASE = CFG.wheel.z * 2;
+const REAR_WHEELS = [2, 3] as const;
+const TICK_RATE = 60;
+/** Di kecepatan tinggi roda nyaris tidak berbelok; dibesarkan di tampilan supaya terlihat. */
+const VISIBLE_STEER = 0.24;
+
+/** Keadaan gerak mobil di awal satu tick fisika. */
+interface Motion {
+  forward: THREE.Vector3;
+  forwardSpeed: number;
+  speed: number;
+  slipAngle: number;
+  grounded: boolean;
+}
 
 /**
  * Mobil = fisika kendaraan Rapier (raycast vehicle) + satu CarVisual.
@@ -24,16 +40,19 @@ export class Car {
   throttleNow = 0;
   nitroCharge = 0;    // 0..1
   nitroActive = false;
-  driftTime = 0;      // detik drift berkelanjutan
   flippedTime = 0;    // detik dalam keadaan terbalik
-  boostTime = 0;      // sisa durasi mini-turbo (detik)
+  boostTime = 0;      // sisa durasi drift boost (detik)
 
   private controller: RAPIER.DynamicRayCastVehicleController;
   private track: TrackData;
-  private steer = 0;
+  private readonly drift: DriftController;
+  private readonly gearbox = new Gearbox();
+  private readonly mass: number;
+  private steerInput = 0; // -1..1, sudah dihaluskan
+  private steer = 0;      // sudut roda depan (rad)
   private throttleSmooth = 0;
   private braking = false;
-  private handbrakeDrift = 0; // durasi drift selama rem tangan ditahan
+  private kickLeft = 0;
   private miniTurboFired = false;
   private nitroStarted = false;
   private prevPos = new THREE.Vector3();
@@ -42,10 +61,12 @@ export class Car {
   private currQuat = new THREE.Quaternion();
   private lastVel = new THREE.Vector3();
   private crashIntensity = 0;
+  private accel = new THREE.Vector3(); // m/s², diratakan
 
   constructor(world: RAPIER.World, scene: THREE.Scene, track: TrackData, preset: CarPreset, spawn?: Spawn) {
     this.track = track;
     this.preset = preset;
+    this.drift = new DriftController(preset.driftMul ?? 1);
     const start = spawn?.pos ?? track.startPos;
     const yaw = spawn?.yaw ?? track.startYaw;
 
@@ -53,7 +74,7 @@ export class Car {
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(start.x, start.y, start.z)
         .setRotation(yawQuat(yaw))
-        .setLinearDamping(0.15)
+        .setLinearDamping(0.02)
         .setAngularDamping(0.6)
         .setCanSleep(false)
     );
@@ -64,6 +85,7 @@ export class Car {
       this.body
     );
 
+    this.mass = this.body.mass();
     this.controller = createVehicleController(world, this.body);
     this.visual = new CarVisual(preset);
     scene.add(this.visual.group);
@@ -72,6 +94,10 @@ export class Car {
 
   get group(): THREE.Group { return this.visual.group; }
   get steerAngle(): number { return this.steer; }
+  get drifting(): boolean { return this.drift.active; }
+  /** Lama drift yang sedang berjalan (detik). */
+  get driftTime(): number { return this.drift.time; }
+  get boosting(): boolean { return this.nitroActive || this.boostTime > 0; }
 
   // ---------- Kueri ----------
 
@@ -79,6 +105,12 @@ export class Car {
   rightDir(): THREE.Vector3 { return this.localDir(RIGHT); }
 
   forwardSpeed(): number { return this.velocityAlong(this.forwardDir()); }
+
+  /** Input setir (-1..1) untuk menempuh lengkungan jalur ini (1/m, + = kiri) — dipakai AI. */
+  steerFor(curvature: number, surfaceGrip: number): number {
+    const limit = steerLimit(Math.abs(this.forwardSpeed()), this.preset.gripMul * surfaceGrip);
+    return THREE.MathUtils.clamp(Math.atan(WHEELBASE * curvature) / limit, -1, 1);
+  }
 
   /** Kecepatan menyamping (m/s) — dasar deteksi drift. */
   lateralSlip(): number { return this.velocityAlong(this.rightDir()); }
@@ -88,17 +120,7 @@ export class Car {
     return Math.hypot(v.x, v.y, v.z) * 3.6;
   }
 
-  gearInfo(): { gear: number; rpm: number } {
-    const kmh = Math.max(0, this.forwardSpeed() * 3.6);
-    for (let g = 1; g < GEAR_LIMITS.length; g++) {
-      if (kmh < GEAR_LIMITS[g] || g === GEAR_LIMITS.length - 1) {
-        const lo = GEAR_LIMITS[g - 1];
-        const hi = GEAR_LIMITS[g];
-        return { gear: g, rpm: THREE.MathUtils.clamp((kmh - lo) / (hi - lo), 0.12, 1) };
-      }
-    }
-    return { gear: 1, rpm: 0.12 };
-  }
+  gearInfo(): { gear: number; rpm: number } { return this.gearbox; }
 
   /** Posisi roda belakang (dunia) untuk asap & bekas ban. */
   rearWheelWorld(side: 0 | 1): THREE.Vector3 {
@@ -109,22 +131,48 @@ export class Car {
   // ---------- Simulasi (dipanggil tiap tick fisika) ----------
 
   update(dt: number, input: InputState, surface: Surface): void {
-    const speed = Math.abs(this.forwardSpeed());
-    const slip = Math.abs(this.lateralSlip());
+    const motion = this.readMotion();
+    const grip = this.preset.gripMul * (this.slippery(surface) ? 0.5 : surface.gripMul);
 
     this.updateThrottle(dt, input);
-    this.updateSteering(dt, input, speed);
-    this.updateDriftAndNitro(dt, input, speed, slip);
-    this.updateMiniTurbo(dt, input, speed);
+    this.updateSteering(dt, input, motion, grip);
+    const forces = this.drift.update(dt, {
+      steer: this.steerInput,
+      throttle: input.throttle,
+      handbrake: input.handbrake,
+      speed: motion.speed,
+      slipAngle: motion.slipAngle,
+      planted: motion.grounded && motion.forwardSpeed > 0,
+      grip: surface.gripMul,
+    });
+    this.updateBoosts(dt, input, surface);
+    this.gearbox.update(dt, Math.max(0, motion.forwardSpeed) * 3.6, this.drift.blend);
 
-    const { engine, brake } = this.computeDrive(input, surface);
+    const { engine, brake } = this.computeDrive(input, surface, motion.forwardSpeed);
     this.applyWheelForces(engine, brake, input.handbrake, surface);
-    this.stabilityAssist(dt, input, speed, slip);
+    if (motion.grounded) this.shapeMotion(dt, motion, forces);
+    else this.pullDown(dt);
     this.trackFlip(dt);
 
-    this.braking = input.brake > 0 && this.forwardSpeed() > 0.5;
+    this.braking = input.brake > 0 && motion.forwardSpeed > 0.5;
     this.controller.updateVehicle(dt);
   }
+
+  private readMotion(): Motion {
+    const forward = this.forwardDir();
+    const v = this.body.linvel();
+    const speed = Math.hypot(v.x, v.z);
+    let slipAngle = 0;
+    if (speed > 3) {
+      const diff = Math.atan2(forward.x, forward.z) - Math.atan2(v.x, v.z);
+      slipAngle = Math.atan2(Math.sin(diff), Math.cos(diff));
+    }
+    let contacts = 0;
+    for (let i = 0; i < 4; i++) if (this.controller.wheelIsInContact(i)) contacts++;
+    return { forward, forwardSpeed: this.velocityAlong(forward), speed, slipAngle, grounded: contacts >= 2 };
+  }
+
+  private slippery(surface: Surface): boolean { return surface.onGrass && !this.preset.grassImmune; }
 
   private updateThrottle(dt: number, input: InputState): void {
     // Gas analog dengan ramp halus; rem langsung membatalkan sisa gas
@@ -134,68 +182,74 @@ export class Car {
     this.throttleNow = this.throttleSmooth;
   }
 
-  private updateSteering(dt: number, input: InputState, speed: number): void {
-    // Makin kencang makin kecil sudut maksimal biar stabil
-    const steerLimit = CFG.maxSteer / (1 + speed * 0.04);
-    const target = input.steer * steerLimit;
-    const centering = Math.abs(target) < Math.abs(this.steer);
-    const delta = CFG.steerSpeed * dt * (centering ? CFG.steerCenteringMul : 1);
-    this.steer = THREE.MathUtils.clamp(target, this.steer - delta, this.steer + delta);
+  /** Setir penuh selalu berarti "belok sekencang yang ban sanggup", di kecepatan berapa pun. */
+  private updateSteering(dt: number, input: InputState, motion: Motion, grip: number): void {
+    const fast = Math.min(1, motion.speed / 30);
+    const centering = Math.abs(input.steer) < Math.abs(this.steerInput) || input.steer * this.steerInput < 0;
+    const { slow, fast: quick, center } = CFG.steerRate;
+    const step = (centering ? center : THREE.MathUtils.lerp(slow, quick, fast)) * dt;
+    this.steerInput = THREE.MathUtils.clamp(input.steer, this.steerInput - step, this.steerInput + step);
+
+    const gripped = this.steerInput * steerLimit(motion.speed, grip);
+    // Saat drift roda depan membuka ke arah gerak (counter-steer)
+    const countered = THREE.MathUtils.clamp(-motion.slipAngle, -CFG.maxSteer, CFG.maxSteer);
+    this.steer = THREE.MathUtils.lerp(gripped, countered, this.drift.blend);
     this.controller.setWheelSteering(0, this.steer);
     this.controller.setWheelSteering(1, this.steer);
   }
 
-  private updateDriftAndNitro(dt: number, input: InputState, speed: number, slip: number): void {
-    const drifting = slip > CFG.driftSlipThreshold && speed > 7;
-    if (drifting) {
-      this.driftTime += dt;
-      this.nitroCharge = Math.min(1, this.nitroCharge + dt * 0.3);
-    } else {
-      this.driftTime = 0;
-    }
+  /** Nitro (diisi drift & slipstream) dan drift boost: keluar dari drift dengan mulus = dorongan. */
+  private updateBoosts(dt: number, input: InputState, surface: Surface): void {
+    const { nitro, kick, driftBoost } = CFG;
+    if (this.drift.active) this.nitroCharge += dt * nitro.fromDrift;
+    if (surface.slipstream) this.nitroCharge += dt * nitro.fromSlipstream;
+    this.nitroCharge = Math.min(1, this.nitroCharge);
+
     const wasActive = this.nitroActive;
-    this.nitroActive = input.nitro && this.nitroCharge > 0.05;
-    if (this.nitroActive && !wasActive) this.nitroStarted = true;
-    if (this.nitroActive) this.nitroCharge = Math.max(0, this.nitroCharge - dt * 0.4);
-  }
-
-  /** Mini-turbo ala kart: drift dengan rem tangan cukup lama, lepas -> dorongan singkat. */
-  private updateMiniTurbo(dt: number, input: InputState, speed: number): void {
-    const mt = CFG.miniTurbo;
-    if (input.handbrake) {
-      if (this.driftTime > 0) this.handbrakeDrift += dt;
-    } else {
-      if (this.handbrakeDrift >= mt.minDrift && speed > 8) {
-        const bonus = Math.min(1, (this.handbrakeDrift - mt.minDrift) / 1.5);
-        this.boostTime = mt.baseTime + bonus * mt.maxBonusTime;
-        this.miniTurboFired = true;
+    this.nitroActive = input.nitro && this.nitroCharge > (wasActive ? 0 : nitro.minCharge);
+    if (this.nitroActive) {
+      if (!wasActive) {
+        this.nitroStarted = true;
+        this.kickLeft = kick.nitroTime;
       }
-      this.handbrakeDrift = 0;
+      this.nitroCharge = Math.max(0, this.nitroCharge - dt * nitro.drain);
     }
+
     this.boostTime = Math.max(0, this.boostTime - dt);
+    const drifted = this.drift.consumeFinished();
+    if (drifted >= driftBoost.minDrift && input.throttle > 0) {
+      const bonus = Math.min(1, (drifted - driftBoost.minDrift) / (driftBoost.fullAt - driftBoost.minDrift));
+      this.boostTime = driftBoost.baseTime + bonus * driftBoost.maxBonusTime;
+      this.kickLeft = Math.max(this.kickLeft, kick.driftTime);
+      this.miniTurboFired = true;
+    }
   }
 
-  private computeDrive(input: InputState, surface: Surface): { engine: number; brake: number } {
+  /** @returns percepatan mesin (m/s²) dan gaya rem roda. */
+  private computeDrive(input: InputState, surface: Surface, fwd: number): { engine: number; brake: number } {
     let engine = 0;
     let brake = 0;
-    const fwd = this.forwardSpeed();
-    const boosting = this.boostTime > 0;
-    const maxSpd = this.nitroActive || boosting ? CFG.nitroMaxSpeed : CFG.maxSpeed;
+    const maxSpeed = (this.boosting ? CFG.boostMaxSpeed : CFG.maxSpeed) * (this.preset.speedMul ?? 1);
 
     if (this.throttleSmooth > 0.01) {
-      const falloff = THREE.MathUtils.clamp(1 - fwd / maxSpd, 0, 1);
-      engine = CFG.engineForce * this.preset.engineMul * this.throttleSmooth * falloff;
-      if (this.nitroActive) engine *= CFG.nitroBoost;
-      if (boosting) engine *= CFG.miniTurbo.boost;
-      if (surface.slipstream) engine *= CFG.slipstreamBoost;
+      // Kuadratik: tenaga tetap padat sampai dekat kecepatan puncak
+      const falloff = THREE.MathUtils.clamp(1 - (fwd / maxSpeed) ** 2, -0.4, 1);
+      engine = CFG.acceleration * this.preset.engineMul * this.throttleSmooth * falloff * this.gearbox.torque;
+      if (engine > 0) {
+        if (this.nitroActive) engine *= CFG.nitroBoost;
+        if (this.boostTime > 0) engine *= CFG.driftBoost.boost;
+        if (surface.slipstream) engine *= CFG.slipstreamBoost;
+      }
     } else if (input.brake > 0) {
       if (fwd > 0.5) {
         brake = CFG.brakeForce * input.brake;
       } else {
         // Sudah berhenti: tombol rem = mundur
         const falloff = THREE.MathUtils.clamp(1 + fwd / CFG.maxReverseSpeed, 0, 1);
-        engine = -CFG.reverseForce * input.brake * falloff;
+        engine = -CFG.reverseAcceleration * input.brake * falloff;
       }
+    } else {
+      brake = CFG.coastDrag;
     }
 
     if (surface.onGrass) {
@@ -206,29 +260,49 @@ export class Car {
   }
 
   private applyWheelForces(engine: number, brake: number, handbrake: boolean, surface: Surface): void {
-    const grassHit = surface.onGrass && !this.preset.grassImmune;
-    const baseSlip = grassHit ? CFG.grassFrictionSlip : CFG.frictionSlip * surface.gripMul;
-    const frictionSlip = baseSlip * this.preset.gripMul;
+    const frictionSlip = (this.slippery(surface) ? CFG.grassFrictionSlip : CFG.frictionSlip * surface.gripMul) * this.preset.gripMul;
+    const sideGrip = 1 - this.drift.blend; // selama drift, arah gerak diatur shapeMotion
+    const force = (engine * this.mass) / REAR_WHEELS.length;
 
     for (let i = 0; i < 4; i++) {
-      this.controller.setWheelEngineForce(i, i >= 2 ? engine : 0); // penggerak roda belakang
-      this.controller.setWheelBrake(i, brake);
+      const rear = i >= 2;
+      const locked = handbrake && rear && !this.drift.active;
+      this.controller.setWheelEngineForce(i, rear ? force : 0);
+      this.controller.setWheelBrake(i, locked ? Math.max(brake, CFG.handbrakeBrake) : brake);
       this.controller.setWheelFrictionSlip(i, frictionSlip);
-    }
-    if (handbrake) {
-      // Ban belakang melicin + rem sedang — mengunci keras bikin mobil terguling
-      for (const i of [2, 3]) {
-        this.controller.setWheelBrake(i, CFG.handbrakeBrake);
-        this.controller.setWheelFrictionSlip(i, frictionSlip * CFG.handbrakeGrip);
-      }
+      this.controller.setWheelSideFrictionStiffness(i, sideGrip);
     }
   }
 
-  /** Redam spin-out saat slip parah, tanpa mengganggu drift yang disengaja. */
-  private stabilityAssist(dt: number, input: InputState, speed: number, slip: number): void {
-    if (slip <= 3.2 || input.handbrake || speed <= 8) return;
-    const av = this.body.angvel();
-    this.body.setAngvel({ x: av.x, y: av.y * (1 - Math.min(0.35, dt * 4)), z: av.z }, true);
+  /** Terapkan drift dan hentakan boost langsung ke gerak bodi. */
+  private shapeMotion(dt: number, motion: Motion, forces: DriftForces): void {
+    const v = this.body.linvel();
+    let { x, z } = v;
+    const blend = this.drift.blend;
+
+    if (blend > 0 && motion.speed > 1) {
+      const heading = Math.atan2(x, z) + forces.turnRate * dt * blend;
+      const speed = Math.max(0, motion.speed - forces.drag * dt * blend);
+      x = Math.sin(heading) * speed;
+      z = Math.cos(heading) * speed;
+      const spin = this.body.angvel();
+      const yaw = THREE.MathUtils.lerp(spin.y, forces.yawRate, blend * Math.min(1, dt * 16));
+      this.body.setAngvel({ x: spin.x, y: yaw, z: spin.z }, true);
+    }
+    if (this.kickLeft > 0) {
+      this.kickLeft -= dt;
+      if (motion.forwardSpeed < CFG.boostMaxSpeed) {
+        x += motion.forward.x * CFG.kick.acceleration * dt;
+        z += motion.forward.z * CFG.kick.acceleration * dt;
+      }
+    }
+    this.body.setLinvel({ x, y: v.y, z }, true);
+  }
+
+  /** Di udara mobil jatuh lebih cepat dari aslinya: lompatan terasa berbobot, tidak melayang. */
+  private pullDown(dt: number): void {
+    const v = this.body.linvel();
+    this.body.setLinvel({ x: v.x, y: v.y - CFG.airGravity * dt, z: v.z }, true);
   }
 
   private trackFlip(dt: number): void {
@@ -249,7 +323,11 @@ export class Car {
     // Tabrakan = perubahan kecepatan mendadak
     const v = this.body.linvel();
     const dv = Math.hypot(v.x - this.lastVel.x, v.y - this.lastVel.y, v.z - this.lastVel.z);
-    if (dv > 6) this.crashIntensity = Math.min(1, dv / 20);
+    if (dv > 6) {
+      this.crashIntensity = Math.min(1, dv / 20);
+      this.drift.cancel();
+    }
+    else this.accel.lerp(new THREE.Vector3(v.x, v.y, v.z).sub(this.lastVel).multiplyScalar(TICK_RATE), 0.2);
     this.lastVel.set(v.x, v.y, v.z);
   }
 
@@ -267,7 +345,7 @@ export class Car {
     return started;
   }
 
-  /** True sekali tepat saat mini-turbo menyala. */
+  /** True sekali tepat saat drift boost menyala. */
   consumeMiniTurbo(): boolean {
     const fired = this.miniTurboFired;
     this.miniTurboFired = false;
@@ -278,13 +356,16 @@ export class Car {
 
   /** Render pakai posisi interpolasi antara dua tick fisika — kunci anti-getar. */
   visualSync(alpha: number, dt: number): void {
+    const shown = this.steerInput * VISIBLE_STEER * (1 - this.drift.blend);
     this.visual.sync({
       position: new THREE.Vector3().lerpVectors(this.prevPos, this.currPos, alpha),
       quaternion: new THREE.Quaternion().slerpQuaternions(this.prevQuat, this.currQuat, alpha),
-      steer: this.steer,
+      steer: Math.abs(shown) > Math.abs(this.steer) ? shown : this.steer,
       forwardSpeed: this.forwardSpeed(),
       suspensionLength: (i) => this.controller.wheelSuspensionLength(i) ?? CFG.wheel.restLength,
       braking: this.braking,
+      accelLeft: -this.accel.dot(this.rightDir()),
+      accelForward: this.accel.dot(this.forwardDir()),
     }, dt);
   }
 
@@ -308,7 +389,10 @@ export class Car {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.boostTime = 0;
-    this.handbrakeDrift = 0;
+    this.kickLeft = 0;
+    this.steerInput = 0;
+    this.drift.cancel();
+    this.gearbox.reset();
     this.snapTransforms();
   }
 
@@ -334,6 +418,11 @@ export class Car {
     const v = this.body.linvel();
     return v.x * dir.x + v.y * dir.y + v.z * dir.z;
   }
+}
+
+/** Sudut roda depan terbesar yang masih sanggup ditahan ban di kecepatan ini. */
+function steerLimit(speed: number, grip: number): number {
+  return Math.min(CFG.maxSteer, Math.atan((WHEELBASE * CFG.cornerGrip * grip) / Math.max(1, speed * speed)));
 }
 
 function yawQuat(yaw: number): RAPIER.Rotation {

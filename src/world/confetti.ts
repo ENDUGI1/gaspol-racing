@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const COLORS = [0xff4438, 0xffd166, 0x58c4ff, 0x7ae582, 0xffffff, 0xe0457b];
+const COLORS = [0xe8352a, 0xffc21a, 0x4cc3ff, 0x0f8f55, 0xffffff, 0xe0457b];
 const BOX = new THREE.Vector3(18, 9, 18);
 
 /** Hujan konfeti di sekitar satu titik; potongan yang sampai ke tanah muncul lagi dari atas. */

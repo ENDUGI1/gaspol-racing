@@ -44,6 +44,8 @@ setInterval(flushStats, 5000);
 export interface GhostData { interval: number; frames: number[] } // [x,y,z,qx,qy,qz,qw] per frame
 export interface TrackProgress {
   bestMs?: number;
+  /** Rekor dari era fisika mobil sebelumnya; disimpan sebagai kenangan, tidak dilombakan lagi. */
+  oldBestMs?: number;
   /** Waktu tercepat tiap sektor (ms). */
   bestSectors?: number[];
   medal?: 'gold' | 'silver' | 'bronze';
@@ -62,13 +64,31 @@ export interface Progress {
   achievements: string[];
   dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
   tutorialDone: boolean;
+  /** Era fisika mobil tempat rekor waktu dibuat. */
+  era?: number;
 }
+
+/** Naikkan setiap kali fisika mobil berubah sampai waktu lap lama tidak sebanding lagi. */
+const HANDLING_ERA = 2;
 
 const PROGRESS_KEY = 'gaspol-progress';
 export const progress: Progress = {
   car: 'merah', paints: {}, tracks: {}, season: null, achievements: [], dailyDone: '', tutorialDone: false,
   ...loadJson(PROGRESS_KEY),
 };
+if (progress.era !== HANDLING_ERA) {
+  for (const track of Object.values(progress.tracks)) retireTimes(track);
+  progress.era = HANDLING_ERA;
+}
+
+/** Medali & skor tetap; waktu, sektor, dan ghost dari fisika lama dipensiunkan. */
+function retireTimes(track: TrackProgress): void {
+  if (track.bestMs) track.oldBestMs = track.bestMs;
+  delete track.bestMs;
+  delete track.bestSectors;
+  delete track.ghost;
+}
+
 export function saveProgress() { saveJson(PROGRESS_KEY, progress); }
 export function trackProgress(trackId: string): TrackProgress {
   if (!progress.tracks[trackId]) progress.tracks[trackId] = {};

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fitScale, kitModel, placeStatic, type StaticTransform } from './models';
 import { mulberry32 } from './rng';
 import { pointBeside, tint, wallStrip } from './ribbon';
-import { AD_ROWS, adAtlasTexture, CHEVRON_ROW, fenceTexture, gantryTexture, glowTexture } from './textures';
+import { AD_ROWS, adAtlasTexture, CHEVRON_ROW, SPONSOR_ROWS, fenceTexture, gantryTexture, glowTexture } from './textures';
+import { BuildSite } from './structures/Blueprint';
+import { LAMP_HEAD, lampPost } from './structures/plans';
 import { TrackData, TRACK_SAMPLES as N, UP } from './TrackData';
 import { worldTime } from './worldClock';
 
@@ -16,7 +17,7 @@ const PANEL = 4;
 const CORNER_CURVATURE = 0.06;
 
 /** Yaw supaya objek di posisi p menghadap ke titik target */
-function yawToward(p: THREE.Vector3, target: THREE.Vector3): number {
+export function yawToward(p: THREE.Vector3, target: THREE.Vector3): number {
   return Math.atan2(target.x - p.x, target.z - p.z);
 }
 
@@ -25,7 +26,7 @@ function yawToward(p: THREE.Vector3, target: THREE.Vector3): number {
  * kalau sampel terdekat ternyata bagian lintasan LAIN (trek memutar balik ke sini),
  * prop bakal nongkrong di tengah jalan. Margin ekstra untuk footprint bangunan.
  */
-function propSpotSafe(track: TrackData, pos: THREE.Vector3, ownIdx: number, extraMargin = 0): boolean {
+export function propSpotSafe(track: TrackData, pos: THREE.Vector3, ownIdx: number, extraMargin = 0): boolean {
   const ni = track.nearestIndex(pos);
   let di = Math.abs(ni - ((ownIdx % N) + N) % N);
   di = Math.min(di, N - di);
@@ -56,7 +57,7 @@ export function buildBarriers(track: TrackData, scene: THREE.Scene): void {
       );
       // Chevron di sisi luar tikungan, sponsor di lurusan
       const outside = corner && Math.sign(bend) !== side;
-      const row = outside ? CHEVRON_ROW : !corner && (i / PANEL) % 3 !== 0 ? Math.floor(rng() * (AD_ROWS - 1)) : -1;
+      const row = outside ? CHEVRON_ROW : !corner && (i / PANEL) % 3 !== 0 ? Math.floor(rng() * SPONSOR_ROWS) : -1;
       if (row < 0) continue;
       boards.push(wallStrip(track, {
         offset: side * (inner - 0.03), y0: 0.14, y1: 0.92, from: i, to,
@@ -215,9 +216,9 @@ function crowdMaterial(): THREE.MeshStandardMaterial {
 export function buildCrowd(track: TrackData, scene: THREE.Scene, count: number): void {
   if (count <= 0) return;
   const rng = mulberry32(31);
-  const spots: { pos: THREE.Vector3; yaw: number }[] = track.standSeats
-    .filter(() => rng() < 0.75)
-    .slice(0, count);
+  // Sebar merata ke semua tribun, berapa pun jatah penontonnya
+  const fill = Math.min(0.78, count / Math.max(1, track.standSeats.length));
+  const spots: { pos: THREE.Vector3; yaw: number }[] = track.standSeats.filter(() => rng() < fill);
 
   const standing = spots.length + Math.round(count * 0.6);
   for (let guard = 0; spots.length < standing && guard < count * 4; guard++) {
@@ -243,63 +244,14 @@ export function buildCrowd(track: TrackData, scene: THREE.Scene, count: number):
   scene.add(mesh);
 }
 
-/** Cari tempat duduk di tribun dengan menembakkan sinar ke bawah: undakan mana pun yang datar bisa diisi. */
-function findSeats(track: TrackData, model: THREE.Group, at: StaticTransform): void {
-  const probe = model.clone();
-  probe.position.copy(at.pos);
-  probe.rotation.y = at.yaw;
-  probe.scale.setScalar(at.scale ?? 1);
-  probe.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(probe);
-  const ray = new THREE.Raycaster();
-  const down = new THREE.Vector3(0, -1, 0);
-  const normal = new THREE.Vector3();
-  const roofless = box.max.y + 1;
-  for (let x = box.min.x + 0.6; x < box.max.x; x += 0.85) {
-    for (let z = box.min.z + 0.6; z < box.max.z; z += 0.85) {
-      ray.set(new THREE.Vector3(x, roofless, z), down);
-      const hits = ray.intersectObject(probe, true).filter((h) => {
-        normal.copy(h.face!.normal).transformDirection(h.object.matrixWorld);
-        return normal.y > 0.9;
-      });
-      // Di bawah atap, lantai duduk adalah permukaan datar terendah yang masih di atas tanah
-      const seat = hits.filter((h) => h.point.y > 0.5 && h.point.y < box.max.y * 0.62).pop();
-      if (seat) track.standSeats.push({ pos: seat.point.clone(), yaw: at.yaw });
-    }
-  }
-}
-
-/** Titik kepala lampu pada model tiang: rata-rata vertex teratas yang paling menjorok dari tiangnya. */
-function findLampHead(post: THREE.Group): THREE.Vector3 {
-  post.updateMatrixWorld(true);
-  const top = new THREE.Box3().setFromObject(post).max.y;
-  const points: THREE.Vector3[] = [];
-  post.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const pos = mesh.geometry.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      if (v.y > top * 0.85) points.push(v);
-    }
-  });
-  const reach = (v: THREE.Vector3) => Math.hypot(v.x, v.z);
-  const far = Math.max(...points.map(reach));
-  const tip = points.filter((v) => reach(v) > far * 0.72);
-  const head = tip.reduce((sum, v) => sum.add(v), new THREE.Vector3()).divideScalar(tip.length);
-  return head.setY(Math.min(...tip.map((v) => v.y)) - 0.01);
-}
-
 /** Lampu sirkuit malam: yang jauh palsu (halo + kolam cahaya), yang dekat mobil lampu sungguhan. */
 export class NightLights {
   private readonly heads: THREE.Vector3[] = [];
   private readonly pool: THREE.PointLight[] = [];
 
   constructor(track: TrackData, scene: THREE.Scene, realLights: number) {
-    const post = kitModel('lightPostModern');
-    const posts: StaticTransform[] = [];
-    const scale = post ? fitScale(post, 7.5, 'y') : 1;
-    const lampHead = post ? findLampHead(post).multiplyScalar(scale) : new THREE.Vector3(0, 7, 1.7);
+    const post = lampPost();
+    const site = new BuildSite();
     const bulbs: THREE.BufferGeometry[] = [];
     const pools: THREE.BufferGeometry[] = [];
 
@@ -308,16 +260,17 @@ export class NightLights {
       const p = pointBeside(track, i, side * (track.halfWidth + WALL_GAP + 1.1));
       if (!propSpotSafe(track, p, i)) continue;
       const yaw = yawToward(p, track.samples[i]);
-      posts.push({ pos: p, yaw, scale });
-      const head = lampHead.clone().applyAxisAngle(UP, yaw).add(p);
+      site.place(post, { pos: p, yaw });
+      const head = LAMP_HEAD.clone().applyAxisAngle(UP, yaw).add(p);
       this.heads.push(head);
       bulbs.push(new THREE.BoxGeometry(0.7, 0.1, 0.4).rotateY(yaw).translate(head.x, head.y, head.z));
       const reach = pointBeside(track, i, side * track.halfWidth * 0.35);
       pools.push(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2).translate(reach.x, 0.05, reach.z));
     }
 
-    if (post) placeStatic(scene, post, posts, false);
     if (!this.heads.length) return;
+    const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4 });
+    site.finish(scene, { solid: steel, glow: steel, sign: steel, poster: steel });
     const warm = new THREE.Color(0xffd9a0);
     scene.add(new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: warm.clone().multiplyScalar(6) })));
     scene.add(new THREE.Mesh(mergeGeometries(pools), new THREE.MeshBasicMaterial({
@@ -346,112 +299,4 @@ export class NightLights {
     const nearest = [...this.heads].sort((a, b) => a.distanceToSquared(focus) - b.distanceToSquared(focus));
     this.pool.forEach((light, k) => light.position.copy(nearest[k]).setY(nearest[k].y - 0.4));
   }
-}
-
-/** Props dari Kenney Racing Kit: tribun, pit, billboard, bendera, tenda */
-export function buildKitProps(track: TrackData, scene: THREE.Scene) {
-  const hw = track.halfWidth;
-
-  // Tribun (2-3 buah di sisi kiri trek awal) — hanya di titik yang aman
-  const standA = kitModel('grandStandCovered');
-  const standB = kitModel('grandStand');
-  if (standA && standB) {
-    const mk = (idx: number, m: THREE.Group, w: number): StaticTransform | null => {
-      const p = pointBeside(track, idx, hw + 11);
-      if (!propSpotSafe(track, p, idx, 7)) return null;
-      track.occupied.push({ x: p.x, z: p.z, r: 9 });
-      return { pos: p, yaw: yawToward(p, track.samples[idx % N]), scale: fitScale(m, w, 'x') };
-    };
-    const a = mk(10, standA, 13);
-    if (a) {
-      placeStatic(scene, standA, [a]);
-      findSeats(track, standA, a);
-      track.grandstandPos.copy(a.pos);
-    }
-    const bs = [mk(24, standB, 12), mk(38, standB, 12)].filter((x): x is StaticTransform => !!x);
-    if (bs.length) placeStatic(scene, standB, bs);
-    bs.forEach((b) => findSeats(track, standB, b));
-  } else {
-    buildGrandstandFallback(track, scene);
-  }
-
-  // Deretan pit di sisi kanan dekat start
-  const pits = [kitModel('pitsGarage'), kitModel('pitsGarageClosed'), kitModel('pitsOffice')];
-  pits.forEach((m, i) => {
-    if (!m) return;
-    const idx = (N - 20 + i * 9) % N;
-    const p = pointBeside(track, idx, -hw - 12);
-    if (!propSpotSafe(track, p, idx, 6)) return;
-    track.occupied.push({ x: p.x, z: p.z, r: 8 });
-    placeStatic(scene, m, [{ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(m, 9, 'x') }]);
-  });
-
-  // Billboard & tenda di beberapa tikungan
-  const billboard = kitModel('billboard');
-  if (billboard) {
-    const trs: StaticTransform[] = [];
-    for (const f of [0.25, 0.55, 0.8]) {
-      const idx = Math.floor(f * N);
-      const p = pointBeside(track, idx, -hw - 8);
-      if (!propSpotSafe(track, p, idx, 3)) continue;
-      track.occupied.push({ x: p.x, z: p.z, r: 6 });
-      trs.push({ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(billboard, 6, 'y') });
-    }
-    if (trs.length) placeStatic(scene, billboard, trs);
-  }
-  const tent = kitModel('tentClosed');
-  if (tent) {
-    const idx = Math.floor(0.45 * N);
-    const p = pointBeside(track, idx, hw + 9);
-    if (propSpotSafe(track, p, idx, 4)) {
-      track.occupied.push({ x: p.x, z: p.z, r: 6 });
-      placeStatic(scene, tent, [{ pos: p, yaw: yawToward(p, track.samples[idx]), scale: fitScale(tent, 6, 'x') }]);
-    }
-  }
-
-  // Bendera papan catur mengapit garis finish
-  const flag = kitModel('flagCheckers');
-  if (flag) {
-    const s = fitScale(flag, 4.5, 'y');
-    placeStatic(scene, flag, ([1, -1] as const).map((side) => ({
-      pos: pointBeside(track, 0, side * (hw + 3.4)),
-      yaw: track.startYaw,
-      scale: s,
-    })));
-  }
-}
-
-/** Tribun penonton prosedural (fallback kalau model kit gagal termuat) */
-function buildGrandstandFallback(track: TrackData, scene: THREE.Scene) {
-  const idx = 10;
-  const p = track.samples[idx];
-  const tan = track.tangents[idx];
-  const left = new THREE.Vector3().crossVectors(UP, tan).normalize();
-  const base = p.clone().add(left.multiplyScalar(track.halfWidth + 9));
-  if (!propSpotSafe(track, base, idx, 5)) return; // titik tidak aman, skip tribun
-  const yaw = Math.atan2(tan.x, tan.z);
-  track.occupied.push({ x: base.x, z: base.z, r: 14 });
-
-  const g = new THREE.Group();
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 26), new THREE.MeshStandardMaterial({ color: 0x8a8f98 }));
-  frame.position.y = 1.5;
-  frame.castShadow = true;
-  g.add(frame);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 27), new THREE.MeshStandardMaterial({ color: 0xd23b3b }));
-  roof.position.y = 3.6;
-  g.add(roof);
-  // "Penonton": strip warna-warni
-  const colors = [0xffd166, 0x06d6a0, 0x118ab2, 0xef476f];
-  for (let r = 0; r < 3; r++) {
-    const crowd = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.5, 25),
-      new THREE.MeshBasicMaterial({ color: colors[r % colors.length] })
-    );
-    crowd.position.set(-2 + r * 1.6, 1.2 + r * 0.7, 0);
-    g.add(crowd);
-  }
-  g.position.copy(base);
-  g.rotation.y = yaw;
-  scene.add(g);
-  track.grandstandPos.copy(base);
 }

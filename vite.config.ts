@@ -21,8 +21,8 @@ export default defineConfig({
         name: 'Gaspol Racing',
         short_name: 'Gaspol',
         description: 'Game balap mobil 3D di browser — main langsung, gratis!',
-        theme_color: '#0d1b2a',
-        background_color: '#0d1b2a',
+        theme_color: '#1a1640',
+        background_color: '#1a1640',
         display: 'fullscreen',
         orientation: 'landscape',
         icons: [
@@ -32,8 +32,7 @@ export default defineConfig({
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        // Model 3D ikut disimpan supaya game benar-benar bisa dimainkan offline
-        globPatterns: ['**/*.{js,css,html,glb,obj,mtl}', 'icon-*.png'],
+        globPatterns: ['**/*.{js,css,html}', 'icon-*.png'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\//,

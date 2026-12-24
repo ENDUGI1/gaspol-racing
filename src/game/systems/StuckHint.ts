@@ -21,7 +21,7 @@ export class StuckHint {
     this.stuckFor += tm.dt;
     if (this.stuckFor > STUCK_AFTER_S && !this.shown) {
       this.shown = true;
-      this.hud.showToast(t('stuck_hint'));
+      this.hud.showToast(t('stuck_hint'), 'bulb');
     }
   }
 }

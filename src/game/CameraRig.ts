@@ -10,11 +10,18 @@ const BASE_FOV = 65;
 const TRAUMA_DECAY = 1.4;   // unit trauma per detik
 const SHAKE_OFFSET = 0.55;  // meter saat trauma penuh
 const SHAKE_ROLL = 0.06;    // radian saat trauma penuh
-const FOV_PUNCH_MAX = 10;
+const FOV_PUNCH_MAX = 12;
 const FOV_PUNCH_TAU = 0.2;  // detik
 
 const INTRO_S = 2.6;
 const YAW_FOLLOW = 5.5; // seberapa cepat kamera berputar mengikuti arah gerak
+const FULL_SPEED_KMH = 150; // acuan efek kecepatan
+const SPEED_FOV = 17;
+const BOOST_FOV = 9;
+const BOOST_PULL = 1.35;    // meter mobil "lepas" dari kamera saat boost
+const DRIFT_SWING = 1.1;    // meter kamera bergeser ke luar tikungan saat drift
+const DRIFT_ROLL = 0.045;   // rad
+const BUZZ = 0.012;         // meter getaran aspal di kecepatan puncak
 const CHASE = {
   chase: { dist: 6.3, speedDist: 0.9, height: 2.35, aim: 0.75 },
   near: { dist: 4.7, speedDist: 0.7, height: 1.55, aim: 0.7 },
@@ -25,7 +32,7 @@ function travelHeading(car: Car): number {
   const fwd = car.forwardDir();
   const v = car.body.linvel();
   const speed = Math.hypot(v.x, v.z);
-  const w = car.forwardSpeed() > 0 ? THREE.MathUtils.smoothstep(speed, 4, 12) * 0.65 : 0;
+  const w = car.forwardSpeed() > 0 ? THREE.MathUtils.smoothstep(speed, 4, 12) * 0.72 : 0;
   const x = fwd.x * (1 - w) + (v.x / Math.max(speed, 1)) * w;
   const z = fwd.z * (1 - w) + (v.z / Math.max(speed, 1)) * w;
   return Math.atan2(x, z);
@@ -48,6 +55,8 @@ export class CameraRig {
   private groundY = 0;
   private smoothSpeed = 0;
   private introLeft = 0;
+  private boostPull = 0;
+  private swing = 0; // -1..1, + = drift ke kiri (kamera mengayun ke luar tikungan)
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
@@ -76,6 +85,8 @@ export class CameraRig {
     this.yaw = Math.atan2(fwd.x, fwd.z);
     this.groundY = car.group.position.y;
     this.smoothSpeed = 0;
+    this.boostPull = 0;
+    this.swing = 0;
     this.chase(0, car, 0, false);
   }
 
@@ -83,9 +94,9 @@ export class CameraRig {
     if (this.mode === 'hood' || this.mode === 'cockpit') this.mounted(car, opts.lookBack);
     else this.chase(dt, car, speedKmh, opts.lookBack);
 
-    this.applyShake(dt);
+    this.applyShake(dt, speedKmh);
     this.introLeft = Math.max(0, this.introLeft - dt);
-    this.applyFov(dt, speedKmh, car.nitroActive || car.boostTime > 0);
+    this.applyFov(dt, speedKmh, car.boosting);
   }
 
   private mounted(car: Car, lookBack: boolean): void {
@@ -104,16 +115,21 @@ export class CameraRig {
   private chase(dt: number, car: Car, speedKmh: number, lookBack: boolean): void {
     const carPos = car.group.position;
     const shape = CHASE[this.mode === 'near' ? 'near' : 'chase'];
-    const speedFrac = Math.min(1, speedKmh / 130);
+    const speedFrac = Math.min(1, speedKmh / FULL_SPEED_KMH);
+    const calm = settings.reduceFx ? 0 : 1;
 
     const heading = travelHeading(car);
     const turn = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw += turn * (1 - Math.exp(-YAW_FOLLOW * dt));
 
-    const pull = THREE.MathUtils.clamp((speedKmh - this.smoothSpeed) * 0.05, -1.1, 1.6);
+    const slip = car.drifting ? THREE.MathUtils.clamp(car.lateralSlip() / 14, -1, 1) : 0;
+    this.swing += (slip * calm - this.swing) * (1 - Math.exp(-3.2 * dt));
+    this.boostPull += ((car.boosting ? BOOST_PULL * calm : 0) - this.boostPull) * (1 - Math.exp(-(car.boosting ? 5 : 1.8) * dt));
+
+    const pull = this.boostPull + THREE.MathUtils.clamp((speedKmh - this.smoothSpeed) * 0.05, -1.1, 1.3);
     this.smoothSpeed += (speedKmh - this.smoothSpeed) * (1 - Math.exp(-2.2 * dt));
     const dist = shape.dist + speedFrac * shape.speedDist + pull;
-    const height = shape.height + speedFrac * 0.25;
+    const height = shape.height - speedFrac * 0.35; // makin kencang makin rendah: aspal terasa lebih dekat
     this.groundY += (carPos.y - this.groundY) * (1 - Math.exp(-8 * dt)); // redam guncangan suspensi
 
     // Sapuan pembuka saat lampu start: dari depan grid, memutar rendah ke belakang mobil
@@ -122,15 +138,24 @@ export class CameraRig {
     const dirX = Math.sin(angle);
     const dirZ = Math.cos(angle);
     const reach = dist * (1 - intro * 0.12);
-    this.camera.position.set(carPos.x - dirX * reach, this.groundY + height * (1 - intro * 0.6), carPos.z - dirZ * reach);
+    const side = this.swing * DRIFT_SWING;
+    this.camera.position.set(
+      carPos.x - dirX * reach - dirZ * side,
+      this.groundY + height * (1 - intro * 0.6),
+      carPos.z - dirZ * reach + dirX * side
+    );
     const ahead = 4 * (1 - intro);
     this.camera.lookAt(carPos.x + dirX * ahead, this.groundY + shape.aim * (1 - intro * 0.7), carPos.z + dirZ * ahead);
-    this.camera.rotateZ(THREE.MathUtils.clamp(turn, -0.5, 0.5) * 0.07 * (settings.reduceFx ? 0 : 1));
+    this.camera.rotateZ(THREE.MathUtils.clamp(turn, -0.5, 0.5) * 0.1 * calm + this.swing * DRIFT_ROLL);
   }
 
   /** Dipanggil SETELAH posisi dasar kamera ditulis; offset tidak menumpuk antar frame. */
-  private applyShake(dt: number): void {
+  private applyShake(dt: number, speedKmh: number): void {
     this.shakeTime += dt;
+    if (!settings.reduceFx) {
+      const buzz = BUZZ * Math.max(0, speedKmh / FULL_SPEED_KMH - 0.55);
+      this.camera.position.y += buzz * Math.sin(this.shakeTime * 71) + buzz * 0.6 * Math.sin(this.shakeTime * 113);
+    }
     this.trauma = Math.max(0, this.trauma - TRAUMA_DECAY * dt);
     if (this.trauma <= 0) return;
     const shake = this.trauma * this.trauma;
@@ -144,8 +169,8 @@ export class CameraRig {
   private applyFov(dt: number, speedKmh: number, boosting: boolean): void {
     const target = settings.reduceFx
       ? BASE_FOV
-      : BASE_FOV + Math.min(1, speedKmh / 130) * 12 + (boosting ? 6 : 0);
-    this.speedFov += (target - this.speedFov) * Math.min(1, dt * 5);
+      : BASE_FOV + Math.min(1, speedKmh / FULL_SPEED_KMH) ** 1.4 * SPEED_FOV + (boosting ? BOOST_FOV : 0);
+    this.speedFov += (target - this.speedFov) * Math.min(1, dt * (boosting ? 7 : 3.5));
     this.fovPunch *= Math.exp(-dt / FOV_PUNCH_TAU);
     if (this.fovPunch < 0.01) this.fovPunch = 0;
     const fov = this.speedFov + this.fovPunch;

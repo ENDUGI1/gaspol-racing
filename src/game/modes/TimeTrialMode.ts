@@ -9,7 +9,7 @@ import { trackProgress, saveProgress, progress, type TrackProgress } from '../..
 import { unlockAchievement } from '../../data/achievements';
 import { dailySeed, todayStr, getDailyChallenge } from '../../data/daily';
 import { settings } from '../../data/settings';
-import { medalTargets } from '../../world/TrackData';
+import { medalTargets } from '../../data/medals';
 import { TRACKS } from '../../world/tracks';
 import { DEV } from '../../core/constants';
 import { submitTime, leaderboardAvailable } from '../../services/leaderboard';
@@ -18,7 +18,6 @@ import { t } from '../../core/i18n';
 
 type Medal = 'gold' | 'silver' | 'bronze';
 const MEDAL_RANK: Record<Medal, number> = { gold: 3, silver: 2, bronze: 1 };
-const MEDAL_ICON: Record<Medal, string> = { gold: '🥇', silver: '🥈', bronze: '🥉' };
 
 /** Time trial: lap tanpa batas melawan ghost; rekor, medali, tantangan harian, leaderboard. */
 export class TimeTrialMode extends BaseMode {
@@ -38,7 +37,7 @@ export class TimeTrialMode extends BaseMode {
     super.attach(session);
     const ghostData = this.request.ghost?.data ?? trackProgress(this.request.trackId).ghost;
     if (ghostData) this.ghost = new GhostPlayer(session.scene, ghostData);
-    if (this.request.ghost) this.host.hud.showToast(`👻 ${t('ghost_vs')} ${this.request.ghost.name}`);
+    if (this.request.ghost) this.host.hud.showToast(`${t('ghost_vs')} ${this.request.ghost.name}`, 'ghost');
   }
 
   onLapStart(now: number): void {
@@ -74,7 +73,7 @@ export class TimeTrialMode extends BaseMode {
     record.ghost = this.recorder.stop();
     this.ghost?.dispose(this.session.scene);
     this.ghost = new GhostPlayer(this.session.scene, record.ghost);
-    this.host.hud.showToast(`⭐ ${t('new_record')} ${formatShort(ms)}`);
+    this.host.hud.showToast(`${t('new_record')} ${formatShort(ms)}`, 'star');
     const official = TRACKS.some((d) => d.id === this.request.trackId); // papan global hanya untuk sirkuit asli arah normal
     if (leaderboardAvailable() && !DEV && official) { // sesi dev/autopilot jangan mengotori papan skor global
       void submitTime(this.request.trackId, settings.playerName || 'Racer', ms, record.ghost).catch(() => {});
@@ -88,7 +87,7 @@ export class TimeTrialMode extends BaseMode {
     if (!medal) return;
     if (!record.medal || MEDAL_RANK[medal] > MEDAL_RANK[record.medal]) {
       record.medal = medal;
-      this.host.hud.showToast(MEDAL_ICON[medal]);
+      this.host.hud.showToast(t(`medal_${medal}`), 'medal', `medal-${medal}`);
     }
     if (medal === 'gold') unlockAchievement('gold_medal');
   }
@@ -98,6 +97,6 @@ export class TimeTrialMode extends BaseMode {
     const today = todayStr();
     if (this.request.trackId !== daily.def.id || ms > daily.targetMs || progress.dailyDone === today) return;
     progress.dailyDone = today;
-    this.host.hud.showToast(`🔥 ${t('daily_challenge')} ✔`);
+    this.host.hud.showToast(`${t('daily_challenge')}: ${t('daily_done')}`, 'check');
   }
 }
