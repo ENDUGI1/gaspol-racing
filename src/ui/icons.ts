@@ -1,3 +1,5 @@
+import type { Mood } from '../entities/temperament';
+
 /** Ikon gambar sendiri (kisi 24×24, garis tebal) supaya seragam di semua HP — tidak bergantung gaya emoji. */
 const LINES = {
   pause: 'M8 5v14M16 5v14',
@@ -36,6 +38,7 @@ const LINES = {
   link: 'M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1',
   mountain: 'M2.500 19.500 9 7l4 7 2.500-4 6 9.500zM7 11l2 1.500 2-1.500',
   siren: 'M6.5 17v-4.5a5.500 5.500 0 0 1 11 0V17M4 20.500h16V17H4zM12 2.500V4M4.200 5.700l1.200 1.100M19.800 5.700l-1.200 1.100M12 11v3',
+  thumb: 'M8 11v9H4.500v-9zM8 11l3.800-7.500c1.900 0 2.700 1.300 2.200 3L13.300 10H18.700a1.700 1.700 0 0 1 1.600 2.100l-1.500 6.300a2 2 0 0 1-2 1.600H8',
   undo: 'M8.500 5 4 9.500 8.500 14M4 9.500h10a5.200 5.200 0 0 1 0 10.500H9',
   trash: 'M4 6.500h16M9 6.500V4h6v2.500M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6',
 } as const;
@@ -48,6 +51,13 @@ export function icon(name: IconName, className = ''): string {
 
 export function medalIcon(medal: 'gold' | 'silver' | 'bronze'): string {
   return icon('medal', `medal-${medal}`);
+}
+
+const MOOD_ICON: Record<Exclude<Mood, 'calm'>, IconName> = { grudge: 'nitro', respect: 'thumb', cocky: 'crown', driven: 'bolt' };
+
+/** Kosong untuk lawan yang biasa saja. */
+export function moodIcon(mood: Mood): string {
+  return mood === 'calm' ? '' : icon(MOOD_ICON[mood], `mood-${mood}`);
 }
 
 /** Isi semua elemen ber-atribut data-icon di index.html. */

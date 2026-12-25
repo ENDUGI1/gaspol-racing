@@ -1,4 +1,5 @@
 import type { GhostData } from '../data/progress';
+import type { RivalNews } from '../data/rivalry';
 import type { TrackDef } from '../world/tracks';
 import type { WeatherPlan } from '../world/weather';
 import type { FineLine } from './modes/FineBook';
@@ -56,6 +57,8 @@ export interface ResultData {
   medal: 'gold' | 'silver' | 'bronze' | null;
   standings?: Standing[];
   playerWon?: boolean;
+  /** Lawan yang membawa sesuatu dari balapan ini ke balapan berikutnya. */
+  rivalNews?: RivalNews[];
   championship?: boolean;
   driftScore?: number;
   driftGrade?: string;

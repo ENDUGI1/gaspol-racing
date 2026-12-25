@@ -3,10 +3,13 @@ import { BOT_SKILLS, type BotSkill } from '../../entities/Bot';
 import { DEFAULT_RACE_OPTS, type RaceOpts, type RaceRequest, type Standing } from '../types';
 import { BOT_NAMES, DIFFICULTY_SPEED } from '../../core/constants';
 import { stats, markStatsDirty, recordDuels } from '../../data/progress';
+import { rememberRace, rivalMood } from '../../data/rivalry';
 import { unlockAchievement } from '../../data/achievements';
 import { settings } from '../../data/settings';
 import { t } from '../../core/i18n';
+import { EVEN_TEMPERED, inMood, type Mood } from '../../entities/temperament';
 import { RivalRadio } from '../systems/RivalRadio';
+import { RivalWitness } from '../systems/RivalWitness';
 import type { RaceSession } from '../RaceSession';
 import type { Telemetry } from '../systems/Telemetry';
 import type { TowerRow, HudStatus } from '../../ui/hud';
@@ -17,6 +20,9 @@ export function botsFor(opts: RaceOpts): BotSkill[] {
   const gripMul = 0.5 + mul * 0.5;
   return BOT_SKILLS.map((skill) => ({ ...skill, topSpeed: skill.topSpeed * mul, grip: skill.grip * gripMul }));
 }
+
+/** Pengemudi yang sama, dengan suasana hati yang dibawanya hari ini. */
+export const moody = (skill: BotSkill, mood: Mood): BotSkill => ({ ...skill, style: inMood(skill.style ?? EVEN_TEMPERED, mood) });
 
 const cssColor = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 
@@ -30,6 +36,9 @@ export class RaceVsAiMode extends BaseMode {
   /** Waktu total tiap bot yang sudah finis (ms sejak lampu padam), menurut indeks bot. */
   private botFinishMs = new Map<number, number>();
   private radio!: RivalRadio;
+  private witness!: RivalWitness;
+  /** Suasana hati selama balapan ini; hasilnya baru mengubah balapan berikutnya. */
+  private readonly moods: Mood[] = BOT_NAMES.map((_, i) => rivalMood(i));
   private started = false;
   private startedAt = 0;
   private now = 0;
@@ -42,12 +51,13 @@ export class RaceVsAiMode extends BaseMode {
   }
 
   sessionNeeds(): SessionNeeds {
-    return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts), rollingStart: this.opts.start === 'rolling' };
+    return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts).map((skill, i) => moody(skill, this.moods[i])), rollingStart: this.opts.start === 'rolling' };
   }
 
   attach(session: RaceSession): void {
     super.attach(session);
     this.radio = new RivalRadio(this.host.hud, this.host.audio, session);
+    this.witness = new RivalWitness(session);
   }
 
   onGo(now: number): void {
@@ -61,7 +71,10 @@ export class RaceVsAiMode extends BaseMode {
     this.delta.record(ms);
     const left = this.opts.laps - this.session.lapTimer.lapCount;
     if (left <= 0) this.finishRace();
-    else if (left === 1) this.radio.lastLap(this.now);
+    else if (left === 1) {
+      this.witness.lastLap();
+      this.radio.lastLap(this.now);
+    }
   }
 
   afterFrame(dt: number): void {
@@ -71,6 +84,7 @@ export class RaceVsAiMode extends BaseMode {
   update(tm: Telemetry): void {
     this.now = tm.now;
     this.recordBotFinishers();
+    this.witness.update(tm.dt);
     this.radio.update(tm);
   }
 
@@ -86,13 +100,13 @@ export class RaceVsAiMode extends BaseMode {
   liveStandings(): TowerRow[] {
     const { bots, car, track } = this.session;
     const entries = [
-      { id: 'you', name: settings.playerName || t('you'), you: true, car, progress: this.session.playerProgress() },
-      ...bots.map((bot, i) => ({ id: `bot${i}`, name: BOT_NAMES[i], you: false, car: bot.car, progress: bot.totalProgress() })),
+      { id: 'you', name: settings.playerName || t('you'), you: true, mood: 'calm' as Mood, car, progress: this.session.playerProgress() },
+      ...bots.map((bot, i) => ({ id: `bot${i}`, name: BOT_NAMES[i], you: false, mood: this.moods[i], car: bot.car, progress: bot.totalProgress() })),
     ].sort((a, b) => b.progress - a.progress);
     const leader = entries[0].progress;
     return entries.map((e, i) => {
       const seconds = ((leader - e.progress) * track.lapLength) / Math.max(12, e.car.speedKmh() / 3.6);
-      return { id: e.id, name: e.name, you: e.you, color: cssColor(e.car.preset.color), gap: i === 0 ? t('leader') : `+${seconds.toFixed(1)}` };
+      return { id: e.id, name: e.name, you: e.you, mood: e.mood, color: cssColor(e.car.preset.color), gap: i === 0 ? t('leader') : `+${seconds.toFixed(1)}` };
     });
   }
 
@@ -101,6 +115,7 @@ export class RaceVsAiMode extends BaseMode {
     const playerWon = standings[0]?.you === true;
 
     this.onStandings(standings);
+    const rivalNews = rememberRace(this.witness.encounters(standings.map((s) => s.id)));
 
     this.host.finish(t('finish'), {
       mode: 'race',
@@ -110,6 +125,7 @@ export class RaceVsAiMode extends BaseMode {
       medal: null,
       standings,
       playerWon,
+      rivalNews,
       championship: this.request.championship,
     }, 1800);
   }

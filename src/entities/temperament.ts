@@ -15,6 +15,24 @@ export interface DrivingStyle {
 
 export const EVEN_TEMPERED: DrivingStyle = { braking: 1, boldness: 1, defence: 0, nerves: 0 };
 
+/** Suasana hati terhadap pemain, terbawa dari balapan sebelumnya. */
+export type Mood = 'calm' | 'grudge' | 'respect' | 'cocky' | 'driven';
+
+/** Suasana hati mengubah cara mengemudi, tidak pernah kemampuan mobilnya. */
+export function inMood(style: DrivingStyle, mood: Mood): DrivingStyle {
+  switch (mood) {
+    // Dendam: menutup jalur, menyalip lebih ngotot, dan tidak gampang digertak
+    case 'grudge': return { ...style, boldness: style.boldness + 0.4, defence: Math.max(0.7, style.defence), nerves: style.nerves * 0.4 };
+    // Respek: tidak menghalangi dan memberi ruang
+    case 'respect': return { ...style, boldness: style.boldness * 0.8, defence: 0 };
+    // Jumawa: tidak menjaga jalur dan kaget kalau ditempel
+    case 'cocky': return { ...style, defence: style.defence * 0.4, nerves: style.nerves * 1.5 + 0.5 };
+    // Penasaran: konsentrasi penuh dan mengerem lebih telat
+    case 'driven': return { ...style, braking: style.braking * 1.08, boldness: style.boldness * 1.2, nerves: style.nerves * 0.4 };
+    case 'calm': return style;
+  }
+}
+
 const PRESSURE_RANGE_M = [2, 10] as const;
 const PRESSURE_LIMIT_S = 4;
 const PRESSURE_FADE = 0.6;     // per detik saat tidak ditempel

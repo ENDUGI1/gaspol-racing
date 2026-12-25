@@ -7,6 +7,7 @@ export type Rival = (typeof BOT_NAMES)[number];
 export type BanterCue =
   | 'intro'      // sebelum lampu menyala
   | 'overtakes'  // dia menyalip pemain
+  | 'payback'    // dia menyalip pemain selagi menyimpan dendam
   | 'overtaken'  // pemain menyalip dia
   | 'bumped'     // disenggol pemain
   | 'rattled'    // gugup karena ditempel pemain
@@ -24,6 +25,10 @@ const LINES: Record<Rival, Record<BanterCue, Line[]>> = {
     overtakes: [
       { id: 'Permisi, aku duluan.', en: 'Excuse me, coming through.' },
       { id: 'Eh, aku di depan?', en: 'Wait, I\'m ahead?' },
+    ],
+    payback: [
+      { id: 'Itu untuk yang kemarin.', en: 'That\'s for last time.' },
+      { id: 'Maaf, tapi kamu yang mulai.', en: 'Sorry, but you started it.' },
     ],
     overtaken: [
       { id: 'Silakan, silakan.', en: 'Go on, go on.' },
@@ -55,6 +60,10 @@ const LINES: Record<Rival, Record<BanterCue, Line[]>> = {
       { id: 'Pintu ditutup.', en: 'Door\'s closed.' },
       { id: 'Sekarang coba lewati aku.', en: 'Now try to get past me.' },
     ],
+    payback: [
+      { id: 'Kuambil kembali punyaku.', en: 'Taking back what\'s mine.' },
+      { id: 'Aku tidak lupa.', en: 'I didn\'t forget.' },
+    ],
     overtaken: [
       { id: 'Aku ambil lagi nanti.', en: 'I\'ll take that back.' },
       { id: 'Celah sekecil itu?', en: 'Through that tiny gap?' },
@@ -84,6 +93,10 @@ const LINES: Record<Rival, Record<BanterCue, Line[]>> = {
     overtakes: [
       { id: 'Minggir, bos!', en: 'Move over, boss!' },
       { id: 'Dadah!', en: 'Bye-bye!' },
+    ],
+    payback: [
+      { id: 'Rasain! Impas belum, tuh?', en: 'Take that! Are we even yet?' },
+      { id: 'Balas dendam itu manis, bos!', en: 'Revenge is sweet, boss!' },
     ],
     overtaken: [
       { id: 'Heh, sini balik!', en: 'Hey, get back here!' },

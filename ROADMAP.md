@@ -252,8 +252,17 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Kamera sinematik + gerak lambat** di puncak tiap kejadian, lengkap dengan asap, api nitro, dan suara mesin yang ikut melambat
 - [x] **Simpan video** — klip direkam langsung di perangkat (MP4 atau WebM), tidak diunggah ke mana pun
 - [x] **Perbaikan posisi balapan** — mobil tidak lagi terbaca mundur satu putaran sesaat di garis finis
-- [ ] Kandidat berikutnya: bukit di editor sirkuit, lawan yang ingat hasil balapan sebelumnya
 
 ---
 
-**Status:** v1.4 ✅. Riwayat sebelumnya ada di log git.
+## 🧠 v1.5 — Lawan yang Ingat
+
+- [x] **Ingatan lawan** (`data/rivalry.ts`) — disalip di lap terakhir atau diseruduk berkali-kali menjadi dendam; menang terus membuat jumawa; kalah terus membuat penasaran; dendam yang dikalahkan dengan bersih berubah jadi respek
+- [x] **Mengubah cara mengemudi, bukan kecepatan mobil** — diukur di 480 balapan simulasi: yang dendam menutup jalur 14 kali per balapan (biasanya 6), yang jumawa dua kali lebih sering gugup, laju rata-rata sama
+- [x] **Terlihat dan terdengar** — sapaan di grid, ikon di papan klasemen, reaksi di layar hasil, suasana hati di kejuaraan dan Statistik
+- [x] **Perbaikan** — posisi pemain terbaca satu putaran lebih maju tepat saat lap baru dimulai, sehingga klip finis tipis tidak pernah muncul
+- [ ] Kandidat berikutnya: bukit di editor sirkuit
+
+---
+
+**Status:** v1.5 ✅. Riwayat sebelumnya ada di log git.

@@ -66,17 +66,23 @@ export class LapTimer {
       if (Math.abs(t - cp) < 0.02) this.passed[i] = true;
     });
 
-    if (this.lastProgress > 0.9 && t < 0.1) {
-      if (this.lapStart !== null && this.passed.every(Boolean)) {
-        this.last = now - this.lapStart;
-        this.best = this.best === null ? this.last : Math.min(this.best, this.last);
-        this.lapCount++;
-        this.onLapComplete?.(this.last);
-      }
-      this.lapStart = now;
-      this.passed = [false, false, false];
-      this.onLapStart?.(now);
-    }
+    const crossed = this.lastProgress > 0.9 && t < 0.1;
+    // Dicatat sebelum memberi kabar: pendengarnya boleh langsung bertanya posisi balapan
     this.lastProgress = t;
+    if (crossed) this.crossLine(now);
+  }
+
+  private crossLine(now: number): void {
+    const valid = this.lapStart !== null && this.passed.every(Boolean);
+    const ms = now - (this.lapStart ?? now);
+    this.lapStart = now;
+    this.passed = [false, false, false];
+    if (valid) {
+      this.last = ms;
+      this.best = this.best === null ? ms : Math.min(this.best, ms);
+      this.lapCount++;
+      this.onLapComplete?.(ms);
+    }
+    this.onLapStart?.(now);
   }
 }

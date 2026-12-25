@@ -116,6 +116,8 @@ body.chase #toast { top: 140px; }
 #tower i { width: 25px; align-self: stretch; display: grid; place-items: center; background: rgba(255,246,224,.14); font: 900 14px var(--display); }
 #tower u { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255,246,224,.75); }
 #tower b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tower em { display: grid; font-size: 13px; }
+#tower .mood-grudge { color: #ff7d6e; } #tower .mood-respect { color: #7df0a8; } #tower .mood-cocky { color: var(--kunyit); } #tower .mood-driven { color: var(--langit); }
 #tower span { font-size: 12.5px; opacity: .9; }
 #tower .you { background: var(--kunyit); color: var(--nila); z-index: 1; }
 #tower .you i { background: var(--cabe); color: var(--kain); }
@@ -378,6 +380,15 @@ table.lb td:first-child { padding-left: 14px; font-weight: 700; } table.lb td:la
 table.lb tr + tr td { border-top: 1px solid rgba(26,22,64,.14); }
 table.lb tr.me td { background: var(--nila); color: var(--kain); font-weight: 700; border-color: transparent; }
 table.lb tr.good td { color: var(--pandan); font-weight: 700; }
+/* Ingatan lawan: tepinya sewarna mobil mereka, sama seperti pelat radio */
+.rival-news { display: grid; gap: 7px; }
+.rivals { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rivals li { padding: 8px 13px 7px 12px; background: var(--kain); border-left: 7px solid var(--who); border-radius: 3px 8px 8px 3px; }
+.rivals b { font: 900 15px/1.2 var(--display); }
+.rivals p { margin: 0; font-size: 15.5px; line-height: 1.3; font-weight: 600; }
+.rivals small, table.lb small.mood { display: block; font-size: 13px; line-height: 1.35; }
+.rivals .icon, .mood .icon { margin-right: 5px; font-size: 13px; }
+.mood .mood-grudge { color: var(--cabe); } .mood .mood-respect { color: var(--pandan); } .mood .mood-cocky { color: #a86400; } .mood .mood-driven { color: var(--nila-2); }
 .achs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ach { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 5px; background: rgba(26,22,64,.08); color: rgba(26,22,64,.66); }
 .ach .icon { font-size: 22px; } .ach span { font-size: 12.5px; line-height: 1.25; font-weight: 600; }
@@ -454,6 +465,8 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   .paints button { width: 34px; height: 34px; }
   #menu .credit { display: none; }
   .verdict { font-size: 44px; } .verdict.long { font-size: 38px; }
+  /* Tombol harus terlihat tanpa menggulir: reaksi lawan pindah ke bawahnya */
+  #menu .panel:has(.rival-news) > :last-child { margin-bottom: 0; } #menu .panel > .rival-news { order: 1; margin-bottom: auto; }
   #menu .view-garage { gap: 7px; } .view-garage h2, .view-garage h3, .view-garage .platno { display: none; }
   .view-garage .carousel .mbtn { min-height: 0; padding: 8px 14px; } .view-garage .spec { font-size: 13px; } .view-garage .spec i { height: 9px; }
   .view-garage .paints { flex-wrap: nowrap; gap: 6px; } .view-garage .paints button { width: 30px; height: 30px; flex: 0 1 30px; }
@@ -467,7 +480,9 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   #menu { --w: 100vw; align-items: flex-end; }
   #menu::before, #menu::after { display: none; }
   #menu .panel { max-height: 80vh; padding: 40px 22px calc(20px + var(--edge-b)); background: linear-gradient(177deg, transparent 0 18px, var(--cabe) 18.5px 27px, transparent 27.5px), var(--rays); clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); animation-name: panelUp; }
-  .logo { font-size: 50px; }
+  .logo { font-size: 50px; } .verdict { font-size: 54px; } .verdict.long { font-size: 42px; }
+  /* Tombol harus terlihat tanpa menggulir: reaksi lawan pindah ke bawahnya */
+  #menu .panel:has(.rival-news) > :last-child { margin-bottom: 0; } #menu .panel > .rival-news { order: 1; margin-bottom: auto; }
   #menu .view-garage { max-height: 66vh; } .view-garage h2 { display: none; }
   .view-garage .spec { grid-template-columns: 108px 1fr; } .view-garage .paints button { width: 34px; height: 34px; }
   body.chase #position { top: 72px; left: 14px; transform: none; font-size: 26px; } body.chase #chase { top: 108px; left: 14px; transform: none; width: 172px; } #chase i { width: 30px; } #chase b { font-size: 17px; white-space: nowrap; } body.chase #toast { top: 208px; }

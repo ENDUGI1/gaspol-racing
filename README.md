@@ -6,6 +6,8 @@
 
 ![Tayangan ulang lompatan di Pantai Sunset](docs/tayangan-ulang.jpg)
 
+![Sena yang dendam menutup jalur, ikon api di papan klasemen](docs/lawan-ingat.jpg)
+
 | Lompatan di Pantai Sunset | Tanjakan Pegunungan Hujan | Bukit kota Neon Malam |
 |---|---|---|
 | ![Mobil melayang](docs/lompat.jpg) | ![Tanjakan basah](docs/tanjakan-gunung.jpg) | ![Bukit kota](docs/bukit-malam.jpg) |
@@ -29,6 +31,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🏎️ **Handling arcade yang berkarakter**: ketuk rem tangan untuk masuk drift, tahan sudutnya dengan gas dan setir, lepas untuk dorongan ekstra. Girboks 6 percepatan, bodi limbung mengikuti beban, di atas fisika raycast vehicle Rapier
 - ⛰️ **Lintasan berbukit**: tanjakan, turunan, dan puncak bukit di keempat sirkuit, sampai beda tinggi 13 m di pegunungan. Mobil benar-benar melayang di Pantai Sunset, dan lompatan panjang dihadiahi nitro
 - 📻 **Tiga lawan dengan karakter**: Rio gugup kalau ditempel, Sena menutup jalur, Dika mengerem paling telat. Mereka memakai nitro dan berkomentar lewat radio (bisa dimatikan di Setelan)
+- 🧠 **Lawan yang ingat**: salip di lap terakhir atau seruduk mereka, dan balapan berikutnya mereka menutup jalurmu. Kalahkan yang dendam dengan bersih, mereka jadi respek. Kecepatan mobilnya tidak berubah, hanya cara mengemudinya
 - 🚦 **Dua cara start**: diam di grid dengan lampu ala F1, atau **bergulir**, barisan sudah melaju saat lampu padam
 - 🚨 **Kabur dari Patroli**: bertahan 5 level siaga dari regu patroli yang mengejar, mengepung, dan memasang blokade. Skornya denda, hasilnya selembar surat tilang
 - 🚙 **Semua model dibuat sendiri lewat kode**: 5 mobil pemain, 3 mobil lawan (Patroli, Angkot 07, Badak V8), tribun, pit, warung kopi, billboard, umbul-umbul. Nol unduhan model 3D
@@ -127,7 +130,7 @@ src/
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
-│   ├── temperament.ts      karakter lawan: gugup saat ditempel, menutup jalur
+│   ├── temperament.ts      karakter & suasana hati lawan: gugup saat ditempel, menutup jalur
 │   ├── traffic.ts          membaca lalu lintas: kapan menyalip, kapan sabar, tempat kosong untuk reset
 ├── world/                  sirkuit (TrackData, elevation, edge, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
 │                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush
@@ -143,7 +146,7 @@ src/
 │   ├── MirrorView.ts       pemandangan belakang untuk kaca spion
 │   ├── PhotoMode.ts, LapTimer.ts, types.ts
 │   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Championship, Qualifying, Drift, Rush
-│   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), RivalRadio (celetukan lawan), AudioDirector, VehicleFx, ProgressTracker,
+│   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), RivalRadio (celetukan lawan), RivalWitness (perlakuan pemain ke tiap lawan), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
 ├── ui/                     style.css, ikon SVG, HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
 └── services/               audio (WebAudio), perekam video, leaderboard (Supabase)

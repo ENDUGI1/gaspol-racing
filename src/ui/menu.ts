@@ -1,7 +1,7 @@
 import { baseTrackId, findTrack, reverseTrack, TRACKS } from '../world/tracks';
 import { trackDataOf } from '../world/TrackData';
 import { medalTargets } from '../data/medals';
-import { CARS, findCar } from '../entities/carPresets';
+import { BOT_PRESETS, CARS, findCar } from '../entities/carPresets';
 import { formatClock, formatRupiah, formatTime, escapeHtml } from '../core/format';
 import { t } from '../core/i18n';
 import { PAINT_SWATCHES } from '../entities/carPaint';
@@ -12,12 +12,14 @@ import { progress, saveProgress, stats } from '../data/progress';
 import { ACHIEVEMENTS } from '../data/achievements';
 import { careerState } from '../data/career';
 import { CALENDAR, driverName, nextRound, ROUND_LAPS, seasonTable, startSeason, type Season } from '../data/championship';
+import { rivalMood, type RivalNews } from '../data/rivalry';
+import { rivalLine } from '../data/rivalLines';
 import { BOT_NAMES } from '../core/constants';
 import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
 import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
 import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing, StartStyle, Ticket } from '../game/types';
-import { icon, medalIcon, type IconName } from './icons';
+import { icon, medalIcon, moodIcon, type IconName } from './icons';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
 
@@ -233,6 +235,7 @@ export class Menu {
       <h3>${t('season_table')}</h3>
       <table class="lb">${table.map((r, i) => `<tr class="${r.you ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(r.name)}</td>
         <td>${r.gained ? `<small>+${r.gained}</small> ` : ''}${r.points} ${t('points_short')}</td></tr>`).join('')}</table>
+      ${over ? '' : seasonMoods()}
       ${over ? '' : `<button class="mbtn primary" data-act="race">${t('season_next', { n })}</button>`}
       ${calendarTable(season)}
       <button class="mbtn ${over ? 'primary' : ''}" data-act="fresh">${t('season_new')}</button>
@@ -485,7 +488,7 @@ export class Menu {
     ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     const duels = BOT_NAMES.map((name, i) => {
       const duel = stats.duels[`bot${i}`];
-      return `<tr><td>${name}</td><td><small>${t(`trait_${name}`)}</small></td><td>${duel ? `${duel.won} - ${duel.lost}` : '-'}</td></tr>`;
+      return `<tr><td>${name}</td><td><small>${t(`trait_${name}`)}</small>${rivalMoodLine(i)}</td><td>${duel ? `${duel.won} - ${duel.lost}` : '-'}</td></tr>`;
     }).join('');
     const achs = ACHIEVEMENTS.map((a) => {
       const has = progress.achievements.includes(a.id);
@@ -511,6 +514,7 @@ export class Menu {
       ${d.newRecord ? `<div class="bigmedal">${icon('star')}${t('new_record')}</div>` : ''}
       ${d.medal ? `<div class="bigmedal">${medalIcon(d.medal)}${t(`medal_${d.medal}`)}</div>` : ''}
       ${body}
+      ${d.rivalNews?.length ? rivalNewsCard(d.rivalNews) : ''}
       ${replayable ? `<button class="mbtn" data-act="replay">${icon('play')}${t('replay')}</button>` : ''}
       <div class="mrow">
         ${d.championship
@@ -564,6 +568,28 @@ const WEATHER_ICON: Record<WeatherPlan, IconName> = { dry: 'sun', dynamic: 'clou
 
 const pill = (group: string, val: string, label: string, on: boolean) =>
   `<button class="tab ${on ? 'on' : ''}" data-pill="${group}:${val}">${label}</button>`;
+
+const rivalColor = (rival: number) => `#${BOT_PRESETS[rival].color.toString(16).padStart(6, '0')}`;
+
+/** Suasana hati seorang lawan terhadap pemain; kosong kalau biasa saja. */
+function rivalMoodLine(rival: number): string {
+  const mood = rivalMood(rival);
+  return mood === 'calm' ? '' : `<small class="mood">${moodIcon(mood)}${t(`mood_${mood}`)}</small>`;
+}
+
+const rivalRow = (rival: number, body: string) => `<li style="--who:${rivalColor(rival)}"><b>${BOT_NAMES[rival]}</b>${body}</li>`;
+
+/** Sesudah balapan: apa kata mereka, dan akibatnya di balapan berikutnya. */
+function rivalNewsCard(news: RivalNews[]): string {
+  return `<section class="rival-news"><h3>${t('rivals_next')}</h3><ul class="rivals">${news.map(({ rival, memory }) =>
+    rivalRow(rival, `<p>${rivalLine(BOT_NAMES[rival], memory, 'after')}</p>${rivalMoodLine(rival) || `<small>${t('mood_calm')}</small>`}`)).join('')}</ul></section>`;
+}
+
+/** Sebelum seri berikutnya: siapa saja yang membawa perasaan dari seri lalu. */
+function seasonMoods(): string {
+  const rows = BOT_NAMES.map((_, i) => ({ i, line: rivalMoodLine(i) })).filter((r) => r.line);
+  return rows.length ? `<h3>${t('rivals_mood')}</h3><ul class="rivals">${rows.map((r) => rivalRow(r.i, r.line)).join('')}</ul>` : '';
+}
 
 /** Kalender musim: seri yang sudah lewat menampilkan pemenangnya. */
 function calendarTable(season: Season): string {

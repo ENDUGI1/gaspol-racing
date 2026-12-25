@@ -4,13 +4,14 @@ import type { LapTimer } from '../world/LapTimer';
 import { formatClock, formatTime } from '../core/format';
 import { useDisplayFont, useTextFont } from '../core/fonts';
 import { t } from '../core/i18n';
-import { icon, type IconName } from './icons';
+import type { Mood } from '../entities/temperament';
+import { icon, moodIcon, type IconName } from './icons';
 import type { TrackData } from '../world/TrackData';
 
 export interface MapDot { pos: THREE.Vector3; color: string }
 
 /** Satu baris papan klasemen; `id` tetap untuk mobil yang sama supaya barisnya bisa bergeser mulus. */
-export interface TowerRow { id: string; name: string; color: string; you: boolean; gap: string }
+export interface TowerRow { id: string; name: string; color: string; you: boolean; gap: string; mood: Mood }
 
 /** Angka besar di tengah atas (posisi, skor, sisa waktu) + keterangan kecilnya. */
 export interface HudStatus { main: string; side?: string; pursuit?: PursuitGauge }
@@ -223,17 +224,21 @@ export class Hud {
       let el = this.towerRows.get(r.id);
       if (!el) {
         el = document.createElement('div');
-        el.innerHTML = '<i></i><u></u><b></b><span></span>';
+        el.innerHTML = '<i></i><u></u><b></b><em></em><span></span>';
         this.towerRows.set(r.id, el);
         this.towerEl.append(el);
       }
       el.classList.toggle('you', r.you);
       el.style.transform = `translateY(${i * TOWER_ROW_PX}px)`;
-      const [pos, chip, name, gap] = el.children as unknown as HTMLElement[];
+      const [pos, chip, name, mood, gap] = el.children as unknown as HTMLElement[];
       setText(pos, String(i + 1));
       chip.style.background = r.color;
       setText(name, r.name);
       setText(gap, r.gap);
+      if (mood.dataset.mood !== r.mood) {
+        mood.dataset.mood = r.mood;
+        mood.innerHTML = moodIcon(r.mood);
+      }
     });
     for (const [id, el] of this.towerRows) {
       if (seen.has(id)) continue;

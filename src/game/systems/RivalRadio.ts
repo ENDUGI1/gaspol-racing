@@ -1,5 +1,7 @@
 import { BOT_NAMES } from '../../core/constants';
 import { banterLine, type BanterCue } from '../../data/banter';
+import { rivalLine } from '../../data/rivalLines';
+import { rivalMood, rivalState } from '../../data/rivalry';
 import { settings } from '../../data/settings';
 import type { Hud } from '../../ui/hud';
 import type { GameAudio } from '../../services/audio';
@@ -25,11 +27,15 @@ export class RivalRadio {
 
   constructor(private readonly hud: Hud, private readonly audio: GameAudio, private readonly session: RaceSession) {}
 
-  /** Satu lawan menyapa sebelum lampu menyala. */
+  /** Satu lawan menyapa sebelum lampu menyala; yang punya cerita dari balapan lalu didahulukan. */
   introduce(dt: number): void {
     if (this.introIn <= 0) return;
     this.introIn -= dt;
-    if (this.introIn <= 0) this.say(Math.floor(Math.random() * this.session.bots.length), 'intro');
+    if (this.introIn > 0) return;
+    const states = this.session.bots.map((_, i) => ({ i, mood: rivalMood(i), ...rivalState(i) }));
+    const teller = states.find((s) => s.fresh && s.mood === 'grudge') ?? states.find((s) => s.fresh);
+    if (teller?.memory) this.show(teller.i, rivalLine(BOT_NAMES[teller.i], teller.memory, 'before'));
+    else this.say(Math.floor(Math.random() * states.length), 'intro');
   }
 
   onGo(now: number): void {
@@ -67,7 +73,8 @@ export class RivalRadio {
     const before = this.leading[i];
     this.leading[i] = lead > 0;
     if (before === undefined || before === this.leading[i]) return null;
-    return lead > 0 ? 'overtakes' : 'overtaken';
+    if (lead < 0) return 'overtaken';
+    return rivalMood(i) === 'grudge' ? 'payback' : 'overtakes';
   }
 
   private speak(i: number, cue: BanterCue, now: number, urgent = false): void {
@@ -78,9 +85,12 @@ export class RivalRadio {
   }
 
   private say(i: number, cue: BanterCue): void {
+    this.show(i, banterLine(BOT_NAMES[i], cue));
+  }
+
+  private show(i: number, line: string): void {
     if (!settings.banter) return;
-    const name = BOT_NAMES[i];
-    this.hud.showRadio(name, `#${this.session.bots[i].car.preset.color.toString(16).padStart(6, '0')}`, banterLine(name, cue));
+    this.hud.showRadio(BOT_NAMES[i], `#${this.session.bots[i].car.preset.color.toString(16).padStart(6, '0')}`, line);
     this.audio.radioClick();
   }
 }

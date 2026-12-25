@@ -1,5 +1,5 @@
 // Ukur AI: jalankan banyak balapan tanpa layar secara paralel, lalu ringkas.
-//   node scripts/race-sim.mjs [--seeds 2] [--seconds 60] [--tracks gp,malam] [--start rolling] [--weather rain] [--without nerves|defence|braking|boldness|semua] [--spots]
+//   node scripts/race-sim.mjs [--seeds 2] [--seconds 60] [--tracks gp,malam] [--start rolling] [--weather rain] [--without nerves|defence|braking|boldness|semua] [--mood grudge|respect|cocky|driven] [--spots]
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +61,7 @@ async function main() {
   const jobs = [];
   for (let seed = 0; seed < Number(option('seeds', 2)); seed++) {
     for (const difficulty of ['easy', 'med', 'hard']) {
-      for (const trackId of tracks) jobs.push({ trackId, difficulty, seed, seconds: Number(option('seconds', 60)), rolling: option('start', '') === 'rolling', weather: option('weather', 'dry'), without: option('without') });
+      for (const trackId of tracks) jobs.push({ trackId, difficulty, seed, seconds: Number(option('seconds', 60)), rolling: option('start', '') === 'rolling', weather: option('weather', 'dry'), without: option('without'), mood: option('mood') });
     }
   }
   // Sisakan dua inti supaya komputer tetap nyaman dipakai

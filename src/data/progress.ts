@@ -1,5 +1,6 @@
 import { loadJson, saveJson } from '../core/storage';
 import type { Season } from './championship';
+import type { RivalState } from './rivalry';
 
 // ---------- Statistik ----------
 export interface Stats {
@@ -63,6 +64,8 @@ export interface Progress {
   tracks: Record<string, TrackProgress>;
   /** Musim kejuaraan yang sedang / terakhir dijalani. */
   season: Season | null;
+  /** Ingatan tiap lawan tentang pemain ('bot0'..). */
+  rivals: Record<string, RivalState>;
   achievements: string[];
   dailyDone: string; // tanggal 'YYYY-MM-DD' terakhir daily challenge selesai
   tutorialDone: boolean;
@@ -75,7 +78,7 @@ const HANDLING_ERA = 3;
 
 const PROGRESS_KEY = 'gaspol-progress';
 export const progress: Progress = {
-  car: 'merah', paints: {}, tracks: {}, season: null, achievements: [], dailyDone: '', tutorialDone: false,
+  car: 'merah', paints: {}, tracks: {}, season: null, rivals: {}, achievements: [], dailyDone: '', tutorialDone: false,
   ...loadJson(PROGRESS_KEY),
 };
 if (progress.era !== HANDLING_ERA) {

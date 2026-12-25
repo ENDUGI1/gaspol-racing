@@ -1,19 +1,19 @@
 // Balapan tanpa layar untuk mengukur AI (dijalankan scripts/race-sim.mjs di Node, tidak ikut ke pemain).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { RaceSession } from '../game/RaceSession';
-import { botsFor } from '../game/modes/RaceVsAiMode';
+import { botsFor, moody } from '../game/modes/RaceVsAiMode';
 import { CARS } from '../entities/carPresets';
 import { TRACKS, findTrack } from '../world/tracks';
 import { settings } from '../data/settings';
 import { countdownSeconds } from '../game/systems/Countdown';
 import type { BotSkill } from '../entities/Bot';
-import { EVEN_TEMPERED, type DrivingStyle } from '../entities/temperament';
+import { EVEN_TEMPERED, type DrivingStyle, type Mood } from '../entities/temperament';
 import { FIXED_DT } from '../core/constants';
 import type { Difficulty } from '../game/types';
 import type { InputState } from '../ui/input';
 import type { WeatherPlan } from '../world/weather';
 
-export interface SimJob { trackId: string; difficulty: Difficulty; seed: number; seconds: number; rolling?: boolean; weather?: WeatherPlan; without?: string }
+export interface SimJob { trackId: string; difficulty: Difficulty; seed: number; seconds: number; rolling?: boolean; weather?: WeatherPlan; without?: string; mood?: Mood }
 export interface SimResult extends SimJob {
   /** Benturan terasa (> 0.3) semua mobil. */
   hits: number;
@@ -53,7 +53,7 @@ export async function simulate(job: SimJob): Promise<SimResult> {
   settings.quality = 'low';
   const def = findTrack(job.trackId);
   const session = new RaceSession({
-    def, preset: CARS[job.seed % CARS.length], gridSlot: job.seed % 4, bots: botsFor({ laps: 9, difficulty: job.difficulty, quali: false }).map((s) => tamed(s, job.without)), rollingStart: job.rolling, weather: job.weather,
+    def, preset: CARS[job.seed % CARS.length], gridSlot: job.seed % 4, bots: botsFor({ laps: 9, difficulty: job.difficulty, quali: false }).map((s) => tamed(moody(s, job.mood ?? 'calm'), job.without)), rollingStart: job.rolling, weather: job.weather,
   });
   session.engageAutopilot();
   const { track, bots } = session;
