@@ -15,7 +15,7 @@ import { nameplateTexture } from '../world/textures';
 import { roadWetness, worldTime } from '../world/worldClock';
 import type { NightLights } from '../world/trackside';
 import { disposeGeometries, type SceneLook } from './RenderPipeline';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 import { LapTimer } from '../world/LapTimer';
 import { VehicleFx } from './systems/VehicleFx';
 import { Formation, runUpFor } from './systems/Formation';

@@ -10,7 +10,7 @@ import type { BotSkill } from '../entities/Bot';
 import { EVEN_TEMPERED, type DrivingStyle, type Mood } from '../entities/temperament';
 import { FIXED_DT } from '../core/constants';
 import type { Difficulty } from '../game/types';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 import type { WeatherPlan } from '../world/weather';
 
 export interface SimJob { trackId: string; difficulty: Difficulty; seed: number; seconds: number; rolling?: boolean; weather?: WeatherPlan; without?: string; mood?: Mood }

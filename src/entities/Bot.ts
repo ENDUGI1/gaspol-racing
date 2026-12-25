@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Car, Surface } from './Car';
 import type { TrackData } from '../world/TrackData';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 import { CAR_TUNING } from './carTuning';
 import { LanePlanner, locate, neighboursOf, type Neighbour, type RoadPosition } from './traffic';
 import { Defence, EVEN_TEMPERED, Nerves, type DrivingStyle } from './temperament';

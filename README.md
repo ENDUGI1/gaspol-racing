@@ -8,6 +8,8 @@
 
 ![Sena yang dendam menutup jalur, ikon api di papan klasemen](docs/lawan-ingat.jpg)
 
+![Menyetir dengan memiringkan HP: rem dan drift di kiri, gas dan nitro di kanan](docs/kontrol-miring.jpg)
+
 | Lompatan di Pantai Sunset | Tanjakan Pegunungan Hujan | Bukit kota Neon Malam |
 |---|---|---|
 | ![Mobil melayang](docs/lompat.jpg) | ![Tanjakan basah](docs/tanjakan-gunung.jpg) | ![Bukit kota](docs/bukit-malam.jpg) |
@@ -58,7 +60,9 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🎥 4 mode kamera termasuk kokpit setir kanan dengan **kaca spion yang benar-benar memantulkan lawan** di belakang
 - 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
 - 🔊 Mesin 6 percepatan dengan karakter suara per mobil + doppler lawan — semua disintesis WebAudio
-- 📱 Kontrol fleksibel: keyboard, tombol sentuh (posisi bisa digeser), joystick, **tilt**, dan **gamepad**
+- 📱 **Tiga cara menyetir di HP**: miringkan HP seperti setir (titik lurusnya menyesuaikan cara pegangmu), tombol, atau joystick yang muncul di bawah jempol. Ada gas otomatis, ukuran dan posisi tombol bisa diatur, dan tombol nitro sekaligus tabungnya
+- 🖥️ **Layar penuh landscape** otomatis di HP, `F` di desktop. Di iPhone lewat Tambah ke Layar Utama
+- 🎮 Keyboard dan **gamepad** juga didukung
 - 🇮🇩🇬🇧 Dua bahasa: Indonesia & English • PWA installable & offline
 
 ## Kontrol
@@ -67,13 +71,14 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 |---|---|---|---|
 | Gas | `W` / `↑` | tombol ▲ | RT |
 | Rem / mundur | `S` / `↓` | tombol ⏹ | LT |
-| Belok | `A`/`D` / `←`/`→` | tombol ◀ ▶ / tilt | stik kiri |
+| Belok | `A`/`D` / `←`/`→` | miringkan HP, tombol ◀ ▶, atau joystick | stik kiri |
 | Nitro | `Shift` | tombol 🔥 | A |
 | Drift (rem tangan) | `Spasi` | tombol Drift | B |
 | Ganti kamera | `C` | tombol 🎥 | Y |
 | Spion | `V` (tahan) | — | — |
 | Reset mobil | `R` | tombol ⟲ | X |
 | Pause | `Esc` | tombol ⏸ | Start |
+| Layar penuh | `F` | otomatis, atau dari menu Jeda | — |
 
 ## Tech Stack
 
@@ -89,7 +94,7 @@ npm install
 npm run dev
 ```
 
-Buka `http://localhost:5173`. Untuk main dari HP, pastikan satu WiFi dengan komputer lalu buka `http://<ip-komputer>:5173`.
+Buka `http://localhost:5173`. Untuk main dari HP, pastikan satu WiFi dengan komputer lalu buka `http://<ip-komputer>:5173`. Sensor miring hanya aktif di alamat HTTPS, jadi mode miring dicoba lewat versi yang sudah di-deploy.
 
 ## Build produksi
 
@@ -133,11 +138,12 @@ src/
 │   ├── temperament.ts      karakter & suasana hati lawan: gugup saat ditempel, menutup jalur
 │   ├── traffic.ts          membaca lalu lintas: kapan menyalip, kapan sabar, tempat kosong untuk reset
 ├── world/                  sirkuit (TrackData, elevation, edge, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
-│                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush
+│                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush, partition (potong dunia per wilayah)
 ├── game/
 │   ├── Game.ts             state machine + game loop (orkestrator)
 │   ├── RaceSession.ts      dunia satu balapan: fisika, sirkuit, mobil, bot, efek
 │   ├── RenderPipeline.ts   renderer HDR, bloom, lensa, resolusi dinamis
+│   ├── PostStack.ts        buffer HDR, bloom & efek lensa dalam satu pass ke layar
 │   ├── CameraRig.ts        kamera pemain: chase/dekat/kap/kokpit
 │   ├── TvDirector.ts       sutradara siaran TV (menu & setelah finis)
 │   ├── replay/             Recording (posisi semua mobil), Highlights (penilai momen), ReplayCamera, Replay (pemutar)
@@ -148,7 +154,7 @@ src/
 │   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Championship, Qualifying, Drift, Rush
 │   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), RivalRadio (celetukan lawan), RivalWitness (perlakuan pemain ke tiap lawan), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
-├── ui/                     style.css, ikon SVG, HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
+├── ui/                     style.css, ikon SVG, HUD, menu, editor sirkuit, controls/ (Input, TouchControls, TiltSteering, editor tombol)
 └── services/               audio (WebAudio), perekam video, leaderboard (Supabase)
 ```
 

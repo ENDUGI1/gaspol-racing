@@ -92,7 +92,11 @@ export class Hud {
   private towerRows = new Map<string, HTMLElement>();
   private speedoCtx: CanvasRenderingContext2D;
   private mapCtx: CanvasRenderingContext2D;
-  private mapPath: { x: number; y: number }[] = [];
+  /** Gambar sirkuitnya saja; hanya titik mobil yang digambar ulang tiap frame. */
+  private mapImage = document.createElement('canvas');
+  private speedoShown = '';
+  private nitroButton = document.getElementById('btn-nitro')!;
+  private nitroShown = -1;
   private mapScale = 1;
   private mapOffset = { x: 0, y: 0 };
   private toastTimer: number | null = null;
@@ -119,10 +123,27 @@ export class Hud {
       x: pad + (size - pad * 2 - (maxX - minX) * this.mapScale) / 2 - minX * this.mapScale,
       y: pad + (size - pad * 2 - (maxZ - minZ) * this.mapScale) / 2 - minZ * this.mapScale,
     };
-    this.mapPath = track.samples.map((s) => ({
+    this.drawTrackImage(track.samples.map((s) => ({
       x: s.x * this.mapScale + this.mapOffset.x,
       y: s.z * this.mapScale + this.mapOffset.y,
-    }));
+    })));
+  }
+
+  private drawTrackImage(path: { x: number; y: number }[]): void {
+    this.mapImage.width = this.mapCtx.canvas.width;
+    this.mapImage.height = this.mapCtx.canvas.height;
+    const c = this.mapImage.getContext('2d')!;
+    c.setTransform(this.mapCtx.getTransform());
+    c.lineJoin = 'round';
+    c.beginPath();
+    for (const p of path) c.lineTo(p.x, p.y);
+    c.closePath();
+    c.strokeStyle = INK;
+    c.lineWidth = 10;
+    c.stroke();
+    c.strokeStyle = CLOTH;
+    c.lineWidth = 5;
+    c.stroke();
   }
 
   update(f: HudFrame) {
@@ -137,6 +158,7 @@ export class Hud {
     this.updateSectors(f.sectors);
     this.updateDrift(f);
     this.drawSpeedo(f);
+    this.fillNitroButton(f.nitroCharge);
     this.drawMinimap(f.dots);
   }
 
@@ -249,13 +271,16 @@ export class Hud {
 
   /** Gigi, putaran mesin, kecepatan, dan nitro dalam satu gugus. */
   private drawSpeedo({ speedKmh, gear, rpm, nitroActive, nitroCharge }: HudFrame) {
+    const lit = Math.round(rpm * REV_SEGMENTS);
+    const shown = [Math.round(speedKmh), gear, lit, rpm > 0.9, nitroActive, Math.round(nitroCharge * 131)].join();
+    if (shown === this.speedoShown) return;
+    this.speedoShown = shown;
     const c = this.speedoCtx;
     c.clearRect(0, 0, SPEEDO.w, SPEEDO.h);
     c.textBaseline = 'alphabetic';
     c.lineJoin = 'round';
 
     // Lampu putaran mesin membusur naik: krem -> kuning -> merah
-    const lit = Math.round(rpm * REV_SEGMENTS);
     for (let i = 0; i < REV_SEGMENTS; i++) {
       const k = i / (REV_SEGMENTS - 1);
       const x = 22 + k * 250;
@@ -288,21 +313,18 @@ export class Hud {
     }
   }
 
+  /** Tombol nitro di HP sekaligus tabungnya: terisi dari bawah. */
+  private fillNitroButton(charge: number): void {
+    const percent = Math.round(charge * 50) * 2;
+    if (percent === this.nitroShown) return;
+    this.nitroShown = percent;
+    this.nitroButton.style.setProperty('--charge', `${percent}%`);
+  }
+
   private drawMinimap(dots: MapDot[]) {
     const c = this.mapCtx;
     c.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
-    if (this.mapPath.length === 0) return;
-    c.lineJoin = 'round';
-    c.beginPath();
-    c.moveTo(this.mapPath[0].x, this.mapPath[0].y);
-    for (const p of this.mapPath) c.lineTo(p.x, p.y);
-    c.closePath();
-    c.strokeStyle = INK;
-    c.lineWidth = 10;
-    c.stroke();
-    c.strokeStyle = CLOTH;
-    c.lineWidth = 5;
-    c.stroke();
+    c.drawImage(this.mapImage, 0, 0, MAP_SIZE, MAP_SIZE);
 
     // Mobil pemain (indeks 0) digambar terakhir & lebih besar supaya selalu terlihat
     for (let i = dots.length - 1; i >= 0; i--) {

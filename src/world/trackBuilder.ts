@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCity } from './city';
+import { DRAW_ORDER } from './drawOrder';
 import { edgePoint } from './edge';
 import { buildCones, buildRamps, type Cone } from './obstacles';
+import { partitionScenery } from './partition';
 import { roadRibbon, tint } from './ribbon';
 import { buildStructures } from './structures';
 import { Terrain } from './terrain';
@@ -46,6 +48,7 @@ export function createTrack(world: RAPIER.World, scene: THREE.Scene, def: TrackD
 
   buildRamps(track, world, scene);
   const cones = buildCones(track, world, scene);
+  partitionScenery(scene);
   return { track, cones, nightLights };
 }
 
@@ -110,6 +113,7 @@ function layered<T extends THREE.Material>(mat: T, level: number): T {
 function addSurface(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material): void {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
+  if (!mat.transparent) mesh.renderOrder = DRAW_ORDER.road;
   scene.add(mesh);
 }
 

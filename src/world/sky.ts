@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TrackTheme } from './tracks';
+import { DRAW_ORDER } from './drawOrder';
 import { worldTime } from './worldClock';
 
 const vertexShader = /* glsl */ `
@@ -90,6 +91,7 @@ function skyMesh(theme: TrackTheme, ground: THREE.Color, disc: boolean): THREE.M
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = DRAW_ORDER.sky;
   return mesh;
 }
 

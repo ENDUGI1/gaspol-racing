@@ -1,5 +1,5 @@
 import type { RaceSession } from '../RaceSession';
-import type { InputState } from '../../ui/input';
+import type { InputState } from '../../ui/controls/Input';
 
 /** Ringkasan keadaan mobil pemain di satu frame — dihitung sekali, dipakai semua sistem. */
 export interface Telemetry {

@@ -8,6 +8,10 @@
   <meta name="theme-color" content="#1a1640" />
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Gaspol" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta property="og:title" content="Gaspol Racing" />
   <meta property="og:description" content="Game balap mobil 3D di browser. Time trial, lawan AI, drift, nitro — main langsung tanpa install!" />
   <meta property="og:type" content="website" />
@@ -50,10 +54,11 @@
     <div class="tbtn" id="btn-left" data-icon="left"></div>
     <div class="tbtn" id="btn-right" data-icon="right"></div>
     <div id="joystick"><div id="joy-knob"></div></div>
+    <div id="tilt-gauge"><i></i></div>
     <div class="tbtn" id="btn-nitro" data-icon="nitro"></div>
-    <div class="tbtn" id="btn-drift" data-icon="drift"><small>Drift</small></div>
-    <div class="tbtn" id="btn-brake" data-icon="brake"><small>Rem</small></div>
-    <div class="tbtn" id="btn-gas" data-icon="gas"><small>Gas</small></div>
+    <div class="tbtn" id="btn-drift" data-icon="drift"><small data-text="drift"></small></div>
+    <div class="tbtn" id="btn-brake" data-icon="brake"><small data-text="pedal_brake"></small></div>
+    <div class="tbtn" id="btn-gas" data-icon="gas"><small data-text="pedal_gas"></small></div>
   </div>
 
   <div id="menu"></div>
@@ -74,12 +79,16 @@
     <h1 class="title painted" aria-label="Gaspol Racing"><span>Gaspol</span><span>Racing</span></h1>
     <div class="start">
       <button class="go loading" id="overlay-go">Memuat</button>
-      <p class="hint">
-        Keyboard: WASD atau panah untuk menyetir, Spasi untuk drift, Shift untuk nitro, C ganti kamera, R kembali ke lintasan.
-        Di HP pakai tombol sentuh, joystick, atau miringkan layar. Stik gamepad juga bisa.
-      </p>
+      <p class="hint" data-text="start_hint" data-text-touch="start_hint_touch"></p>
       <p class="credit">© 2026 DREZANTARA, dibuat oleh anfauzan_</p>
     </div>
+  </div>
+
+  <div id="rotate">
+    <div class="phone"></div>
+    <b class="painted" data-text="rotate_title"></b>
+    <p data-text="rotate_text"></p>
+    <button data-text="rotate_keep"></button>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

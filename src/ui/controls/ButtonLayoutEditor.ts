@@ -1,13 +1,17 @@
-import { Input, TOUCH_CONTROL_IDS, isTouchDevice } from './input';
-import { settings, saveSettings } from '../data/settings';
-import { t } from '../core/i18n';
+import { t } from '../../core/i18n';
+import { saveSettings, settings } from '../../data/settings';
+import { usingTouch } from './device';
+import { layoutKey, type Input } from './Input';
+import { TOUCH_CONTROL_IDS } from './TouchControls';
 
 /** Seret tombol sentuh ke posisi favorit; posisi disimpan ke Setelan (persen layar). */
 export class ButtonLayoutEditor {
   constructor(private input: Input) {}
 
   start(onDone: () => void): void {
-    this.input.touchSuspended = true;
+    const byTouch = usingTouch();
+    const midRace = document.body.classList.contains('racing'); // dibuka dari menu Jeda
+    this.input.touch.suspended = true;
     document.body.classList.add('touch', 'racing', 'btnedit');
     this.input.applyControlScheme();
 
@@ -29,7 +33,7 @@ export class ButtonLayoutEditor {
       if (!dragging) return;
       const x = ((e.clientX - dragging.offsetWidth / 2) / window.innerWidth) * 100;
       const y = ((e.clientY - dragging.offsetHeight / 2) / window.innerHeight) * 100;
-      settings.btnLayout[dragging.id] = { x: +x.toFixed(1), y: +y.toFixed(1) };
+      settings.btnLayout[layoutKey(dragging.id)] = { x: +x.toFixed(1), y: +y.toFixed(1) };
       Object.assign(dragging.style, { left: `${x}%`, top: `${y}%`, right: 'auto', bottom: 'auto' });
     };
     const onUp = () => { dragging = null; };
@@ -43,15 +47,16 @@ export class ButtonLayoutEditor {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       bar.remove();
-      document.body.classList.remove('racing', 'btnedit');
-      if (!isTouchDevice()) document.body.classList.remove('touch');
-      this.input.touchSuspended = false;
+      document.body.classList.remove('btnedit');
+      if (!midRace) document.body.classList.remove('racing');
+      if (!byTouch) document.body.classList.remove('touch');
+      this.input.touch.suspended = false;
       saveSettings();
       onDone();
     };
 
     bar.querySelector('.btnedit-reset')!.addEventListener('click', () => {
-      settings.btnLayout = {};
+      for (const id of TOUCH_CONTROL_IDS) delete settings.btnLayout[layoutKey(id)];
       this.input.applyButtonLayout();
     });
     bar.querySelector('.btnedit-done')!.addEventListener('click', finish);

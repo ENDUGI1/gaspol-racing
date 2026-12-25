@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Car, Surface } from './Car';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 import type { TrackData } from '../world/TrackData';
 import { speedLimitAt } from './Bot';
 import { SirenLights } from './SirenLights';

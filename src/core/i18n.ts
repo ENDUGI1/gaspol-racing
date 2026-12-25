@@ -78,7 +78,27 @@ const dict: Dict = {
   // Setelan
   set_controls: { id: 'Kontrol HP', en: 'Mobile controls' },
   ctrl_buttons: { id: 'Tombol', en: 'Buttons' },
-  ctrl_tilt: { id: 'Miringkan HP (tilt)', en: 'Tilt device' },
+  ctrl_buttons_hint: { id: 'Belok kiri dan kanan dengan jempol', en: 'Turn left and right with your thumb' },
+  ctrl_tilt: { id: 'Miringkan HP', en: 'Tilt' },
+  ctrl_tilt_hint: { id: 'HP jadi setirnya, jempol untuk rem dan nitro', en: 'Your phone is the wheel, thumbs brake and boost' },
+  ctrl_joystick_hint: { id: 'Muncul di bawah jempol, beloknya bisa halus', en: 'Appears under your thumb, for smooth turns' },
+  controls_first: { id: 'Pilih cara menyetir', en: 'Choose how to steer' },
+  tilt_sensitivity: { id: 'Kepekaan miring', en: 'Tilt sensitivity' },
+  tilt_center: { id: 'Jadikan posisi ini lurus', en: 'Set this position as straight' },
+  tilt_centered: { id: 'Posisi lurus tersimpan', en: 'Straight position set' },
+  tilt_missing: { id: 'Sensor miring tidak terbaca, jadi pakai tombol dulu', en: 'No tilt sensor found, so buttons are on for now' },
+  auto_gas: { id: 'Gas otomatis', en: 'Automatic throttle' },
+  touch_size: { id: 'Ukuran tombol', en: 'Button size' },
+  fullscreen: { id: 'Layar penuh', en: 'Full screen' },
+  fullscreen_exit: { id: 'Keluar dari layar penuh', en: 'Exit full screen' },
+  iphone_fullscreen: { id: 'Supaya layar penuh di iPhone: tekan Bagikan di Safari, pilih Tambah ke Layar Utama, lalu buka Gaspol dari sana.', en: 'For full screen on iPhone: tap Share in Safari, choose Add to Home Screen, then open Gaspol from there.' },
+  pedal_gas: { id: 'Gas', en: 'Gas' },
+  pedal_brake: { id: 'Rem', en: 'Brake' },
+  start_hint: { id: 'Keyboard: WASD atau panah untuk menyetir, Spasi untuk drift, Shift untuk nitro, C ganti kamera, R kembali ke lintasan, F layar penuh. Stik gamepad juga bisa.', en: 'Keyboard: WASD or arrows to steer, Space to drift, Shift for nitro, C for camera, R to get back on track, F for full screen. Gamepads work too.' },
+  start_hint_touch: { id: 'Menyetir dengan memiringkan HP, tombol, atau joystick. Pilih yang paling enak, bisa diganti kapan saja.', en: 'Steer by tilting your phone, with buttons, or with a joystick. Pick what feels best and change it any time.' },
+  rotate_title: { id: 'Putar HP', en: 'Turn your phone' },
+  rotate_text: { id: 'Balapan paling enak dengan layar menyamping.', en: 'Racing feels best with the screen sideways.' },
+  rotate_keep: { id: 'Main tegak saja', en: 'Keep it upright' },
   set_quality: { id: 'Kualitas grafis', en: 'Graphics quality' },
   q_high: { id: 'Tinggi', en: 'High' },
   q_low: { id: 'Rendah (HP kentang)', en: 'Low (weak devices)' },
@@ -128,7 +148,7 @@ const dict: Dict = {
   drift_best: { id: 'Skor terbaik', en: 'Best score' },
   grade: { id: 'Grade', en: 'Grade' },
   // Kontrol
-  ctrl_joystick: { id: 'Joystick analog', en: 'Analog joystick' },
+  ctrl_joystick: { id: 'Joystick', en: 'Joystick' },
   // Ghost global
   ghost_record: { id: 'Lawan ghost juara dunia', en: 'Race the world record ghost' },
   ghost_loading: { id: 'Mengunduh ghost juara...', en: 'Downloading champion ghost...' },
@@ -274,6 +294,13 @@ const dict: Dict = {
   mini_turbo: { id: 'Melesat!', en: 'Boost!' },
   stuck_hint: { id: 'Nyangkut? Tekan R untuk kembali ke lintasan', en: 'Stuck? Press R to get back on track' },
 };
+
+/** Isi teks tetap di index.html sesuai bahasa pilihan; `data-text-touch` menang saat bermain dengan sentuhan. */
+export function localizeMarkup(touch: boolean): void {
+  document.querySelectorAll<HTMLElement>('[data-text]').forEach((el) => {
+    el.textContent = t((touch && el.dataset.textTouch) || el.dataset.text!);
+  });
+}
 
 export function t(key: string, vars?: Record<string, string>): string {
   const entry = dict[key];

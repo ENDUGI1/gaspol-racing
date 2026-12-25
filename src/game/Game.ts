@@ -24,8 +24,9 @@ import { StuckHint } from './systems/StuckHint';
 import { SectorTimer } from './systems/SectorTimer';
 import { Hud, type MapDot } from '../ui/hud';
 import { Menu, type MenuBackdrop } from '../ui/menu';
-import { Input, type InputState } from '../ui/input';
-import { ButtonLayoutEditor } from '../ui/ButtonLayoutEditor';
+import { ButtonLayoutEditor } from '../ui/controls/ButtonLayoutEditor';
+import { usingTouch } from '../ui/controls/device';
+import { Input, type InputState } from '../ui/controls/Input';
 import { GameAudio } from '../services/audio';
 import { haptic } from '../services/haptics';
 import { fetchTopGhost } from '../services/leaderboard';
@@ -47,7 +48,7 @@ import { onAchievement } from '../data/achievements';
 import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
 import { formatDecimal } from '../core/format';
-import { t } from '../core/i18n';
+import { localizeMarkup, t } from '../core/i18n';
 
 type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo' | 'replay';
 
@@ -95,6 +96,8 @@ export class Game implements ModeHost {
   private result: ResultData | null = null;
   private recordLeft = 0;
   private lastFrame = performance.now();
+  /** Lama frame sebenarnya; simulasinya sendiri dibatasi MAX_FRAME_DT. */
+  private frameSeconds = 0;
   private clockOffset = 0;
   private timers: number[] = [];
   private hitstopLeft = 0;
@@ -134,6 +137,7 @@ export class Game implements ModeHost {
       onReset: () => { if (this.state === 'racing') this.session?.recoverPlayer(); },
       onCamera: () => this.cycleCamera(),
       onPause: () => this.togglePause(),
+      onFullscreen: () => void this.device.toggleFullscreen(),
     });
     this.buttonEditor = new ButtonLayoutEditor(this.input);
     this.menu = this.createMenu();
@@ -149,6 +153,7 @@ export class Game implements ModeHost {
     const button = document.getElementById('overlay-go')!;
     await Promise.all([RAPIER.init(), loadFonts()]);
     hydrateIcons();
+    localizeMarkup(usingTouch());
     button.textContent = t('setup_go');
     button.classList.remove('loading');
     overlay.addEventListener('click', () => {
@@ -156,7 +161,10 @@ export class Game implements ModeHost {
       this.audio.applyVolumes();
       overlay.classList.add('hidden');
       this.state = 'menu';
+      this.device.immerse();
+      this.input.prepareSensor();
       this.menu.showMain();
+      if (usingTouch() && !settings.controlsChosen) this.menu.showControls('first');
     }, { once: true });
     this.scheduleFrame();
   }
@@ -252,6 +260,7 @@ export class Game implements ModeHost {
     this.countdown.begin(this.clock(), needs.rollingStart);
     if (needs.rollingStart) this.hud.showToast(t('rolling_hint'), 'flag');
     this.device.enterRace();
+    void this.input.checkSensor().then((sensor) => { if (sensor === 'missing') this.hud.showToast(t('tilt_missing'), 'alert'); });
   }
 
   private quitToMenu(): void {
@@ -350,6 +359,7 @@ export class Game implements ModeHost {
   private resume(): void {
     if (this.state !== 'paused') return;
     this.state = 'racing';
+    this.device.immerse();
     this.menu.hide();
   }
 
@@ -469,7 +479,8 @@ export class Game implements ModeHost {
   }
 
   private tick(now: number, render: boolean): void {
-    const dt = Math.max(0, Math.min((now - this.lastFrame) / 1000, MAX_FRAME_DT));
+    this.frameSeconds = Math.max(0, now - this.lastFrame) / 1000;
+    const dt = Math.min(this.frameSeconds, MAX_FRAME_DT);
     this.lastFrame = now;
 
     const session = this.session;
@@ -578,7 +589,7 @@ export class Game implements ModeHost {
     this.tracker.update(car, tm);
     this.stuckHint.update(tm);
     mode.update(tm);
-    this.quality.update(tm.dt);
+    this.quality.update(this.frameSeconds);
   }
 
   /** Suara, partikel, guncangan, getar HP. */
@@ -658,10 +669,21 @@ export class Game implements ModeHost {
       onBackdrop: (kind) => this.showBackdrop(kind),
       onPreviewCar: (carId) => this.showroom.show(equippedCar(carId)),
       onPhoto: () => this.enterPhoto(),
-      onEditButtons: () => {
-        menu.hide();
-        this.buttonEditor.start(() => menu.showSettings());
+      controls: {
+        onChanged: () => this.input.applyControlScheme(),
+        onSchemePicked: () => this.input.prepareSensor(),
+        onCenter: () => {
+          this.input.tilt.center();
+          this.hud.showToast(t('tilt_centered'), 'check');
+        },
       },
+      onEditButtons: (from) => {
+        menu.hide();
+        this.buttonEditor.start(() => menu.showControls(from));
+      },
+      fullscreen: this.device.fullscreenAvailable
+        ? { active: () => this.device.isFullscreen, toggle: () => this.device.toggleFullscreen() }
+        : null,
       onResume: () => this.resume(),
       onQuit: () => this.quitToMenu(),
       onReplay: () => this.wipeTo(() => this.enterReplay()),
@@ -669,7 +691,7 @@ export class Game implements ModeHost {
         this.audio.applyVolumes();
         this.pipeline.applyQuality();
         this.fitMirror();
-        this.input.applyControlScheme();
+        localizeMarkup(usingTouch());
       },
     });
     menu.linkedTrack = trackFromCurrentUrl();
@@ -725,6 +747,12 @@ export class Game implements ModeHost {
   private bindGlobalUi(): void {
     document.getElementById('btn-mute')!.addEventListener('click', (e) => {
       (e.currentTarget as HTMLElement).innerHTML = icon(this.audio.toggleMute() ? 'mute' : 'sound');
+    });
+    const rotate = document.getElementById('rotate')!;
+    rotate.querySelector('button')!.addEventListener('click', () => document.body.classList.add('upright'));
+    // Ajakan memutar HP menutupi jalan, jadi balapannya menunggu
+    matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+      if (e.matches && getComputedStyle(rotate).display !== 'none') this.pause();
     });
     // Pause otomatis saat tab disembunyikan (kecuali mode dev)
     document.addEventListener('visibilitychange', () => {

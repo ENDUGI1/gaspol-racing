@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 import { clearSpot } from './traffic';
 import type { TrackData } from '../world/TrackData';
 import type { CarPreset } from './carPresets';

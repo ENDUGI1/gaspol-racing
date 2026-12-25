@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Car } from '../entities/Car';
 import { CARS } from '../entities/carPresets';
 import type { TrackData } from '../world/TrackData';
-import type { InputState } from '../ui/input';
+import type { InputState } from '../ui/controls/Input';
 
 const NEUTRAL: InputState = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false, lookBack: false };
 const DT = 1 / 60;

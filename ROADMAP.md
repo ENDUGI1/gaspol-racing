@@ -29,7 +29,7 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Main menu proper** — logo, Time Trial / Balapan / Garasi / Setelan / Papan Skor / Statistik
 - [x] **Tombol HP redesign** — pedal gas/rem lebih besar, tombol nitro, opsi **tilt (gyroscope)** di Setelan
 - [x] **Joystick analog** — opsi ketiga di Setelan (tombol / joystick / tilt)
-- [ ] Posisi & ukuran tombol bisa digeser — *backlog*
+- [x] Posisi & ukuran tombol bisa diatur
 - [x] **Countdown 3-2-1-GO!** dengan beep + mobil terkunci
 - [x] **Papan hasil lap** — tabel waktu + delta ke lap terbaik (mode race: klasemen)
 - [x] **Minimap** — bentuk sirkuit + titik pemain/bot/ghost
@@ -261,8 +261,17 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Mengubah cara mengemudi, bukan kecepatan mobil** — diukur di 480 balapan simulasi: yang dendam menutup jalur 14 kali per balapan (biasanya 6), yang jumawa dua kali lebih sering gugup, laju rata-rata sama
 - [x] **Terlihat dan terdengar** — sapaan di grid, ikon di papan klasemen, reaksi di layar hasil, suasana hati di kejuaraan dan Statistik
 - [x] **Perbaikan** — posisi pemain terbaca satu putaran lebih maju tepat saat lap baru dimulai, sehingga klip finis tipis tidak pernah muncul
+
+## 📱 v1.6 — Enak di HP
+
+- [x] **Lebih ringan dengan gambar yang sama** — biaya gambar per frame turun 16–31% (diukur di laptop dengan GPU terintegrasi, 1600×900): dunia dipotong per wilayah supaya yang di belakang kamera tidak digambar, bloom dan lensa digabung dalam satu pass, langit dan tanah digambar terakhir. Selisih gambar paling besar 1 dari 255 per piksel
+- [x] **Pengatur kualitas lebih cerdas** — ketajaman dikembalikan kalau menurunkannya tidak menaikkan FPS (HP mode hemat baterai yang dibatasi 30 FPS)
+- [x] **Setir miring baru** (`ui/controls/TiltSteering.ts`) — dihitung dari arah gravitasi, jadi benar di kedua arah landscape dan tidak peduli HP dipegang tegak atau rebah; titik lurus menyesuaikan diri selama hitung mundur; kepekaan bisa diatur
+- [x] **Tombol yang memaafkan jempol** (`ui/controls/TouchControls.ts`) — daerah tekan lebih luas dari gambarnya, gas tetap tertahan saat jempol meluncur ke drift atau nitro, joystick muncul di bawah jempol, gas otomatis, ukuran bisa diatur
+- [x] **Layar penuh landscape** — sejak ketukan pertama, termasuk di menu; ajakan memutar HP kalau layarnya tegak
+- [ ] Belum diuji di HP sungguhan
 - [ ] Kandidat berikutnya: bukit di editor sirkuit
 
 ---
 
-**Status:** v1.5 ✅. Riwayat sebelumnya ada di log git.
+**Status:** v1.6 ✅. Riwayat sebelumnya ada di log git.

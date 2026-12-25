@@ -8,6 +8,7 @@ export class Atmosphere {
   private readonly sky: THREE.Mesh;
   private readonly fog: THREE.Fog;
   private readonly sunOffset: THREE.Vector3;
+  private readonly shadowAxes: THREE.Vector3[];
   private readonly colors: { fog: Pair; sun: Pair };
 
   constructor(private readonly scene: THREE.Scene, private readonly dry: TrackTheme, private readonly wet: TrackTheme, castShadow: boolean) {
@@ -16,6 +17,7 @@ export class Atmosphere {
     scene.background = new THREE.Color(dry.sky.horizon); // tertutup kubah langit; cadangan saja
     this.sun = createSun(dry, castShadow);
     this.sunOffset = new THREE.Vector3(...dry.sun.dir).normalize().multiplyScalar(90);
+    this.shadowAxes = shadowAxesFor(this.sunOffset);
     this.sky = buildSky(dry);
     this.colors = { fog: pair(dry.sky.horizon, wet.sky.horizon), sun: pair(dry.sun.color, wet.sun.color) };
     scene.add(this.sun, this.sun.target, this.sky);
@@ -34,12 +36,30 @@ export class Atmosphere {
     this.scene.environmentIntensity = mix(dry.ambient, wet.ambient);
   }
 
-  /** Bayangan hanya tajam di sekitar fokus, jadi matahari ikut bergeser. */
+  /**
+   * Bayangan hanya tajam di sekitar fokus, jadi matahari ikut bergeser. Gesernya per petak penuh
+   * peta bayangan, supaya tepi bayangan benda diam tidak berkerlip saat mobil melaju.
+   */
   follow(focus: THREE.Vector3): void {
-    this.sun.position.copy(focus).add(this.sunOffset);
-    this.sun.target.position.copy(focus);
+    const { position, target } = this.sun;
+    target.position.copy(focus);
+    for (const axis of this.shadowAxes) {
+      const along = focus.dot(axis);
+      target.position.addScaledVector(axis, Math.round(along / SHADOW_TEXEL) * SHADOW_TEXEL - along);
+    }
+    position.copy(target.position).add(this.sunOffset);
   }
 }
+
+/** Sumbu kanan & atas peta bayangan, dilihat dari matahari. */
+function shadowAxesFor(sunDirection: THREE.Vector3): THREE.Vector3[] {
+  const right = new THREE.Vector3(0, 1, 0).cross(sunDirection).normalize();
+  return [right, sunDirection.clone().normalize().cross(right)];
+}
+
+const SHADOW_REACH = 48;
+const SHADOW_SIZE = 2048;
+const SHADOW_TEXEL = (SHADOW_REACH * 2) / SHADOW_SIZE;
 
 type Pair = [THREE.Color, THREE.Color];
 const pair = (a: number, b: number): Pair => [new THREE.Color(a), new THREE.Color(b)];
@@ -49,7 +69,7 @@ function createSun(theme: TrackTheme, castShadow: boolean): THREE.DirectionalLig
   sun.castShadow = castShadow;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.08;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 240 });
+  sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+  Object.assign(sun.shadow.camera, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH, near: 10, far: 240 });
   return sun;
 }

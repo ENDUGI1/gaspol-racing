@@ -187,29 +187,48 @@ body.racing .topbtn { display: grid; }
 #btn-cam { right: calc(120px + var(--edge-r)); }
 #btn-reset { right: calc(174px + var(--edge-r)); }
 
-/* ---------- Kontrol sentuh ---------- */
-#touch { display: none; }
+/* ---------- Kontrol sentuh ----------
+ * --u = satu tombol selebar jempol, ikut tinggi layar dan ukuran pilihan pemain. */
+#touch { --u: min(min(24vh, 104px) * var(--touch-size, 1), 20vw); --gap: 12px; --side-l: calc(16px + var(--edge-l)); --side-r: calc(16px + var(--edge-r)); --low: calc(14px + var(--edge-b)); display: none; position: fixed; inset: 0; z-index: 4; touch-action: none; -webkit-touch-callout: none; }
 body.touch.racing #touch { display: block; }
 .tbtn {
-  position: fixed; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 2px;
-  background: rgba(26,22,64,.55); color: var(--kain); box-shadow: inset 0 0 0 2.5px rgba(255,246,224,.55);
-  border-radius: 50%; touch-action: none; font-size: 27px; -webkit-tap-highlight-color: transparent;
+  position: absolute; display: grid; place-content: center; justify-items: center; gap: 2px;
+  background: rgba(26,22,64,.5); color: var(--kain); box-shadow: inset 0 0 0 2.5px rgba(255,246,224,.6);
+  border-radius: 50%; font-size: calc(var(--u) * .33); transition: transform .09s ease-out, background-color .09s;
 }
-.tbtn small { font: 800 12px var(--body); }
-.tbtn.active { background: var(--kain); color: var(--nila); }
-#btn-left, #btn-right { bottom: calc(20px + var(--edge-b)); width: 88px; height: 88px; }
-#btn-left { left: calc(16px + var(--edge-l)); }
-#btn-right { left: calc(118px + var(--edge-l)); }
-#btn-gas { right: calc(16px + var(--edge-r)); bottom: calc(20px + var(--edge-b)); width: 86px; height: 118px; border-radius: 22px; background: rgba(15,143,85,.62); }
-#btn-brake { right: calc(114px + var(--edge-r)); bottom: calc(20px + var(--edge-b)); width: 78px; height: 84px; border-radius: 22px; background: rgba(232,53,42,.6); }
-#btn-drift { right: calc(114px + var(--edge-r)); bottom: calc(116px + var(--edge-b)); width: 78px; height: 68px; border-radius: 22px; background: rgba(255,194,26,.85); color: var(--nila); font-size: 22px; }
-#btn-nitro { right: calc(24px + var(--edge-r)); bottom: calc(150px + var(--edge-b)); width: 70px; height: 70px; background: rgba(76,195,255,.75); color: var(--nila); }
-#btn-gas.active, #btn-brake.active, #btn-drift.active, #btn-nitro.active { background: var(--kain); }
-#joystick { display: none; position: fixed; left: calc(24px + var(--edge-l)); bottom: calc(26px + var(--edge-b)); z-index: 4; width: 136px; height: 136px; border-radius: 50%; background: rgba(26,22,64,.5); box-shadow: inset 0 0 0 2.5px rgba(255,246,224,.5); touch-action: none; }
-#joy-knob { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; background: var(--kunyit); }
-body.touch.racing.joy #joystick { display: block; }
-body.joy #btn-left, body.joy #btn-right, body.tilt #btn-left, body.tilt #btn-right { display: none !important; }
-body.btnedit .tbtn, body.btnedit #joystick { outline: 3px dashed var(--kunyit); cursor: grab; }
+.tbtn small { font: 800 calc(var(--u) * .145)/1 var(--body); }
+.tbtn.active { background: var(--kain); color: var(--nila); transform: scale(.93); }
+#btn-left, #btn-right { bottom: var(--low); width: var(--u); height: calc(var(--u) * 1.16); }
+#btn-left { left: var(--side-l); border-radius: 46% 26% 26% 46%; }
+#btn-right { left: calc(var(--side-l) + var(--u) + var(--gap)); border-radius: 26% 46% 46% 26%; }
+#btn-gas { right: var(--side-r); bottom: var(--low); width: var(--u); height: calc(var(--u) * 1.3); border-radius: calc(var(--u) * .26); background: rgba(15,143,85,.66); }
+#btn-brake { right: calc(var(--side-r) + var(--u) + var(--gap)); bottom: var(--low); width: calc(var(--u) * .94); height: calc(var(--u) * .98); border-radius: calc(var(--u) * .24); background: rgba(232,53,42,.64); }
+#btn-drift { right: calc(var(--side-r) + var(--u) + var(--gap)); bottom: calc(var(--low) + var(--u) * .98 + var(--gap)); width: calc(var(--u) * .94); height: calc(var(--u) * .76); border-radius: calc(var(--u) * .24); background: rgba(255,194,26,.86); color: var(--nila); font-size: calc(var(--u) * .26); }
+/* Tombol nitro adalah tabungnya: terisi dari bawah selagi drift */
+#btn-nitro { right: calc(var(--side-r) + var(--u) * .07); bottom: calc(var(--low) + var(--u) * 1.3 + var(--gap)); width: calc(var(--u) * .86); height: calc(var(--u) * .86); background: linear-gradient(to top, rgba(76,195,255,.9) var(--charge, 0%), rgba(26,22,64,.5) 0); }
+#btn-nitro:not(.active) .icon { filter: drop-shadow(0 0 1px var(--nila)) drop-shadow(0 0 1.5px var(--nila)); }
+#btn-gas.active, #btn-brake.active, #btn-drift.active, #btn-nitro.active { background: var(--kain); color: var(--nila); }
+
+/* Gas otomatis: nitro turun ke tempat gas, tepat di bawah jempol */
+body.autogas #btn-gas { display: none; }
+body.autogas #btn-nitro { right: var(--side-r); bottom: var(--low); width: calc(var(--u) * 1.12); height: calc(var(--u) * 1.12); }
+body.autogas #btn-brake, body.autogas #btn-drift { right: calc(var(--side-r) + var(--u) * 1.12 + var(--gap)); }
+
+#joystick { display: none; position: absolute; left: calc(var(--side-l) + 6px); bottom: calc(var(--low) + 4px); width: calc(var(--u) * 1.55); height: calc(var(--u) * 1.55); border-radius: 50%; background: rgba(26,22,64,.42); box-shadow: inset 0 0 0 2.5px rgba(255,246,224,.5); opacity: .8; transition: opacity .15s; pointer-events: none; }
+#joystick.active { opacity: 1; }
+#joy-knob { position: absolute; inset: 27%; border-radius: 50%; background: var(--kunyit); box-shadow: 0 0 0 3px var(--nila); }
+body.joy #joystick { display: block; }
+body.joy #btn-left, body.joy #btn-right, body.tilt #btn-left, body.tilt #btn-right { display: none; }
+
+/* Setir miring: tangan kiri menganggur, jadi rem dan drift pindah ke sana */
+body.tilt #btn-brake, body.tilt #btn-drift { right: auto; left: var(--side-l); }
+body.tilt #btn-brake { width: calc(var(--u) * 1.08); height: calc(var(--u) * 1.16); }
+body.tilt #btn-drift { left: calc(var(--side-l) + var(--u) * 1.08 + var(--gap)); width: var(--u); height: var(--u); bottom: var(--low); }
+#tilt-gauge { display: none; position: absolute; left: 50%; bottom: calc(5px + var(--edge-b)); width: 150px; height: 8px; margin-left: -75px; border-radius: 4px; background: linear-gradient(90deg, transparent 49%, var(--kain) 49% 51%, transparent 51%), rgba(26,22,64,.8); }
+#tilt-gauge i { position: absolute; inset: 0; } #tilt-gauge i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: var(--kunyit); box-shadow: 0 0 0 2.5px var(--nila); }
+body.tilt #tilt-gauge { display: block; }
+body.btnedit #joystick { pointer-events: auto; }
+body.btnedit #touch { z-index: 11; } body.btnedit .tbtn, body.btnedit #joystick { outline: 3px dashed var(--kunyit); cursor: grab; }
 
 #btnedit-bar {
   position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 50;
@@ -278,6 +297,20 @@ body.broadcast #hud > :not(#center-text), body.broadcast #touch, body.broadcast 
 #overlay .credit { grid-column: 1 / -1; }
 .credit { font-size: 13px; font-weight: 600; }
 
+/* ---------- Ajakan memutar HP ---------- */
+#rotate { display: none; }
+@media (orientation: portrait) {
+  /* Tertunda sesaat: di Android layar biasanya sudah berputar sendiri begitu layar penuh aktif */
+  body.touch:not(.upright, .btnedit) #overlay.hidden ~ #rotate { display: grid; animation: arrive .25s .9s backwards; }
+}
+#rotate { position: fixed; inset: 0; z-index: 24; place-content: center; justify-items: center; gap: 14px; padding: 32px; text-align: center; background: var(--rays); color: var(--nila); }
+@keyframes arrive { from { opacity: 0; visibility: hidden; } }
+#rotate .phone { width: 74px; height: 132px; margin-bottom: 14px; border: 7px solid var(--nila); border-radius: 16px; background: linear-gradient(var(--cabe) 0 0) center / 60% 7px no-repeat, var(--kain); animation: turn 2.4s cubic-bezier(.6,0,.2,1) infinite; }
+@keyframes turn { 0%, 25% { transform: none; } 60%, 100% { transform: rotate(-90deg); } }
+#rotate b { font-size: 38px; color: var(--kain); }
+#rotate p { max-width: 26ch; font-size: 17px; line-height: 1.45; font-weight: 600; }
+#rotate button { margin-top: 10px; padding: 12px 20px 11px; border-radius: 5px; background: rgba(26,22,64,.12); font-weight: 800; }
+
 /* ---------- Menu ---------- */
 #menu { --w: min(456px, 100vw); position: fixed; inset: 0; z-index: 10; display: none; align-items: stretch; pointer-events: none; color: var(--nila); }
 /* Kain spanduk: pinggir kanan miring, dilapis pita merah */
@@ -324,6 +357,12 @@ button.ticket:hover b { color: var(--cabe); }
 .subnav { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-left: -10px; }
 .subnav button { display: flex; align-items: center; gap: 10px; padding: 10px 10px 9px; border-radius: 5px; font-size: 15.5px; font-weight: 700; text-align: left; }
 .subnav button:hover { background: rgba(26,22,64,.12); }
+
+/* Tiga cara menyetir */
+.schemes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.schemes button { display: grid; justify-items: start; align-content: start; gap: 3px; padding: 13px 11px 11px; text-align: left; border-radius: 6px; background: rgba(26,22,64,.12); }
+.schemes .icon { font-size: 26px; } .schemes b { font-size: 15.5px; font-weight: 800; } .schemes span { font-size: 13px; line-height: 1.3; font-weight: 500; }
+.schemes button[aria-pressed="true"] { background: var(--nila); color: var(--kain); } .schemes [aria-pressed="true"] .icon { color: var(--kunyit); }
 
 .mbtn { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 13px 20px 12px; border-radius: 5px; background: rgba(26,22,64,.12); font-size: 16px; font-weight: 800; }
 .mbtn:hover { background: rgba(26,22,64,.22); }
@@ -423,8 +462,12 @@ table.lb tr.good td { color: var(--pandan); font-weight: 700; }
 .editor-warn { display: none; padding: 9px 12px 8px; background: var(--cabe); color: #fff; border-radius: 5px; font-size: 14px; font-weight: 600; }
 
 /* ---------- Layar kecil ---------- */
-body.touch #speedo { right: auto; left: 50%; bottom: 2px; transform: translateX(-50%) scale(.74); transform-origin: center bottom; }
+body.touch #speedo { right: auto; left: 50%; bottom: calc(2px + var(--edge-b)); transform: translateX(-50%) scale(.66); transform-origin: center bottom; }
 body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 112px; }
+body.touch.tilt #speedo { bottom: calc(16px + var(--edge-b)); }
+/* Suara bisa diatur dari Setelan; di HP tempatnya dipakai peta */
+body.touch #btn-mute { display: none; }
+body.touch #btn-cam { right: calc(66px + var(--edge-r)); } body.touch #btn-reset { right: calc(120px + var(--edge-r)); }
 /* Huruf raksasa butuh garis tepi lebih rapat supaya sudutnya tidak berundak */
 #overlay .title {
   text-shadow:
@@ -452,6 +495,11 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
   #tower { top: 106px; transform: scale(.82); transform-origin: left top; }
   #radio { top: 206px; width: 156px; padding: 4px 8px 3px 9px; border-left-width: 5px; } #radio b { font-size: 12px; } #radio p { font-size: 12.5px; line-height: 1.2; }
   #minimap { width: 104px; height: 104px; top: 62px; }
+  /* Kolom kanan milik jempol: peta naik ke samping tombol jeda */
+  body.touch #minimap { top: 6px; right: calc(172px + var(--edge-r)); width: 96px; height: 96px; }
+  #overlay .title { font-size: 23vh; }
+  #menu .view-controls { gap: 7px; } #menu .view-controls h2 { font-size: 27px; }
+  .schemes button { padding: 9px 8px 8px; } .schemes .icon { font-size: 22px; } .schemes span { font-size: 12px; } .view-controls .mbtn { padding-block: 9px 8px; }
   body.chase #chase { top: 50px; width: 200px; } #chase i { width: 30px; height: 10px; } #chase b { font-size: 16px; } body.chase #toast { top: 112px; } #chase u { height: 11px; }
   .tilang { padding: 10px 14px 18px; font-size: 13.5px; } .tilang td { padding: 4px 0 3px; } .tilang .stamp { font-size: 19px; top: 44px; }
   #position { font-size: 34px; top: 10px; } #sectors { top: 50px; } #toast { top: 78px; }
@@ -474,6 +522,7 @@ body.touch #drift { bottom: 112px; width: 190px; } body.touch #boost { bottom: 1
 @media (orientation: portrait) {
   .topbtn { width: 40px; height: 40px; font-size: 16px; }
   #btn-pause { right: 10px; } #btn-mute { right: 55px; } #btn-cam { right: 100px; } #btn-reset { right: 145px; }
+  body.touch #btn-cam { right: 55px; } body.touch #btn-reset { right: 100px; }
   #plate, #times, #tower { width: 172px; } #laptime { font-size: 25px; } #minimap { width: 130px; height: 130px; top: 62px; }
   body.touch #speedo { left: 10px; right: auto; bottom: 124px; transform: scale(.62); transform-origin: 0 100%; }
   body.touch #drift, body.touch #boost { bottom: 218px; }

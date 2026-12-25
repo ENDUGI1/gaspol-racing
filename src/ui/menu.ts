@@ -20,10 +20,14 @@ import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
 import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing, StartStyle, Ticket } from '../game/types';
 import { icon, medalIcon, moodIcon, type IconName } from './icons';
-import { Input } from './input';
+import { bindControls, controlsHtml, type ControlsActions } from './controls/controlsView';
+import { usingTouch } from './controls/device';
 import { TrackEditor } from './TrackEditor';
 
 export type MenuBackdrop = 'race' | 'garage' | 'podium';
+
+/** Dari mana layar kontrol dibuka; menentukan ke mana ia kembali. */
+export type ControlsOrigin = 'first' | 'settings' | 'pause';
 
 export interface Dock { width: number; height: number }
 const NO_DOCK: Dock = { width: 0, height: 0 };
@@ -38,7 +42,10 @@ export interface MenuCallbacks {
   onBackdrop: (kind: MenuBackdrop) => void;
   onPreviewCar: (carId: string) => void;
   onPhoto: () => void;
-  onEditButtons: () => void;
+  controls: Omit<ControlsActions, 'onEditButtons'>;
+  onEditButtons: (from: ControlsOrigin) => void;
+  /** Kosong kalau browsernya tidak bisa layar penuh. */
+  fullscreen: { active: () => boolean; toggle: () => Promise<void> } | null;
   onResume: () => void;
   onQuit: () => void;
   onReplay: () => void;
@@ -385,13 +392,6 @@ export class Menu {
     this.show(`
       <h2 class="painted">${t('settings')}</h2>
       <label>${t('set_name')} <input id="s-name" maxlength="20" value="${escapeHtml(settings.playerName)}" /></label>
-      <label>${t('set_controls')}
-        <select id="s-controls">
-          <option value="buttons" ${settings.controls === 'buttons' ? 'selected' : ''}>${t('ctrl_buttons')}</option>
-          <option value="joystick" ${settings.controls === 'joystick' ? 'selected' : ''}>${t('ctrl_joystick')}</option>
-          <option value="tilt" ${settings.controls === 'tilt' ? 'selected' : ''}>${t('ctrl_tilt')}</option>
-        </select>
-      </label>
       <label>${t('set_quality')}
         <select id="s-quality">
           <option value="high" ${settings.quality === 'high' ? 'selected' : ''}>${t('q_high')}</option>
@@ -408,7 +408,8 @@ export class Menu {
       </label>
       <label class="chk"><input id="s-fx" type="checkbox" ${settings.reduceFx ? 'checked' : ''} /> ${t('set_reduce_fx')}</label>
       <label class="chk"><input id="s-banter" type="checkbox" ${settings.banter ? 'checked' : ''} /> ${t('set_banter')}</label>
-      <button class="mbtn" data-act="btnlayout">${t('btn_layout')}</button>
+      <button class="mbtn" data-act="controls">${icon(controlIcon())}${t('set_controls')}</button>
+      ${this.fullscreenButton()}
       ${backButton()}
     `);
     const on = (id: string, ev: string, fn: (el: HTMLInputElement) => void) => {
@@ -416,10 +417,6 @@ export class Menu {
       el.addEventListener(ev, () => { fn(el); saveSettings(); this.cb.onSettingsChanged(); });
     };
     on('s-name', 'change', (el) => { settings.playerName = el.value.trim(); });
-    on('s-controls', 'change', (el) => {
-      settings.controls = el.value as 'buttons' | 'tilt' | 'joystick';
-      if (settings.controls === 'tilt') void Input.requestTiltPermission();
-    });
     on('s-quality', 'change', (el) => { settings.quality = el.value as 'high' | 'low'; });
     on('s-music', 'input', (el) => { settings.music = parseFloat(el.value); });
     on('s-sfx', 'input', (el) => { settings.sfx = parseFloat(el.value); });
@@ -428,8 +425,38 @@ export class Menu {
     on('s-banter', 'change', (el) => { settings.banter = el.checked; });
     this.bind({
       back: () => this.showMain(),
-      btnlayout: () => this.cb.onEditButtons(),
+      controls: () => this.showControls('settings'),
+      fullscreen: () => this.toggleFullscreen(() => this.showSettings()),
     });
+  }
+
+  /** Cara menyetir di HP. Ditawarkan sekali di awal, lalu selalu bisa dibuka dari Setelan dan Jeda. */
+  showControls(from: ControlsOrigin) {
+    const first = from === 'first';
+    settings.controlsChosen = true;
+    saveSettings();
+    this.show(`
+      <h2 class="painted">${t(first ? 'controls_first' : 'set_controls')}</h2>
+      ${controlsHtml(first)}
+      ${first ? `<button class="mbtn primary go" data-act="back">${t('setup_go')}</button>` : backButton()}
+    `, 'controls');
+    bindControls(this.el, { ...this.cb.controls, onEditButtons: () => this.cb.onEditButtons(from) }, () => this.showControls(from));
+    this.bind({
+      back: () => {
+        if (from === 'pause') this.showPause();
+        else if (from === 'settings') this.showSettings();
+        else this.showMain();
+      },
+    });
+  }
+
+  private fullscreenButton(): string {
+    const { fullscreen } = this.cb;
+    return fullscreen ? `<button class="mbtn" data-act="fullscreen">${icon('expand')}${t(fullscreen.active() ? 'fullscreen_exit' : 'fullscreen')}</button>` : '';
+  }
+
+  private toggleFullscreen(redraw: () => void): void {
+    void this.cb.fullscreen?.toggle().finally(() => { saveSettings(); redraw(); });
   }
 
   showScoreboard(trackId: string) {
@@ -535,12 +562,16 @@ export class Menu {
     this.show(`
       <h2 class="painted">${t('paused')}</h2>
       <button class="mbtn primary" data-act="resume">${icon('play')}${t('resume')}</button>
+      ${usingTouch() ? `<button class="mbtn" data-act="controls">${icon(controlIcon())}${t('set_controls')}</button>` : ''}
       <button class="mbtn" data-act="photo">${icon('photo')}${t('photo')}</button>
+      ${this.fullscreenButton()}
       <button class="mbtn" data-act="menu">${icon('home')}${t('to_menu')}</button>
     `);
     this.bind({
       resume: () => this.cb.onResume(),
       photo: () => this.cb.onPhoto(),
+      controls: () => this.showControls('pause'),
+      fullscreen: () => this.toggleFullscreen(() => this.showPause()),
       menu: () => { this.cb.onQuit(); this.showMain(); },
     });
   }
@@ -608,6 +639,7 @@ function gapLabel(gap: Standing['gap'], place: number): string {
 }
 
 const navItem = (act: string, name: IconName, label: string) => `<button data-act="${act}">${icon(name)}${label}</button>`;
+const controlIcon = (): IconName => ({ tilt: 'tilt', buttons: 'buttons', joystick: 'stick' } as const)[settings.controls];
 const backButton = () => `<button class="mbtn" data-act="back">${icon('left')}${t('back')}</button>`;
 
 /** Judul besar + rincian layar hasil, sesuai mode yang baru selesai. */

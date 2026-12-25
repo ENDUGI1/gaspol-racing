@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRAW_ORDER } from './drawOrder';
 import type { TrackData } from './TrackData';
 import type { Biome } from './tracks';
 import { groundTexture } from './textures';
@@ -147,6 +148,7 @@ export class Terrain {
       vertexColors: true, map: groundTexture(), roughness: 1, envMapIntensity: 0.6,
     }));
     mesh.receiveShadow = true;
+    mesh.renderOrder = DRAW_ORDER.ground;
     return mesh;
   }
 
@@ -205,7 +207,9 @@ export class Terrain {
         uFog: { value: new THREE.Vector2(...theme.fog) },
       },
     });
-    return new THREE.Mesh(geo, material);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.renderOrder = DRAW_ORDER.ocean;
+    return mesh;
   }
 }
 

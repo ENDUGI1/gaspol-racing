@@ -69,6 +69,7 @@ export class ParticlePool {
   private readonly rate: Float32Array;
   private readonly floor: Float32Array;
   private readonly geometry = new THREE.BufferGeometry();
+  private readonly points: THREE.Points;
   private readonly count: number;
   private readonly gravity: number;
   private cursor = 0;
@@ -103,8 +104,9 @@ export class ParticlePool {
         uNearFade: { value: style.additive ? 0 : 1 },
       },
     });
-    const points = new THREE.Points(this.geometry, material);
+    const points = (this.points = new THREE.Points(this.geometry, material));
     points.frustumCulled = false;
+    points.visible = false;
     const viewport = new THREE.Vector4();
     points.onBeforeRender = (renderer) => {
       material.uniforms.uViewport.value = renderer.getCurrentViewport(viewport).w; // layar atau kaca spion
@@ -123,6 +125,7 @@ export class ParticlePool {
     this.floor[i] = this.track.roadHeightAt(pos.x, pos.z);
     this.rate[i] = 1 / (this.style.life * (0.7 + Math.random() * 0.6));
     this.alive = Math.max(this.alive, 1);
+    this.points.visible = true;
   }
 
   update(dt: number): void {
@@ -141,6 +144,7 @@ export class ParticlePool {
       this.positions[k + 1] = Math.max(this.floor[i] + 0.03, this.positions[k + 1] + this.velocities[k + 1] * dt);
       this.positions[k + 2] += this.velocities[k + 2] * dt;
     }
+    this.points.visible = this.alive > 0;
     this.geometry.getAttribute('position').needsUpdate = true;
     this.geometry.getAttribute('aAge').needsUpdate = true;
     this.geometry.getAttribute('aFloor').needsUpdate = true;
