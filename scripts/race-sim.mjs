@@ -1,5 +1,5 @@
 // Ukur AI: jalankan banyak balapan tanpa layar secara paralel, lalu ringkas.
-//   node scripts/race-sim.mjs [--seeds 2] [--seconds 60] [--tracks gp,malam] [--start rolling] [--spots]
+//   node scripts/race-sim.mjs [--seeds 2] [--seconds 60] [--tracks gp,malam] [--start rolling] [--weather rain] [--without nerves|defence|braking|boldness|semua] [--spots]
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,10 @@ const line = (label, rows) => [
   `macet ${(sum(rows, 'stuck') / rows.length).toFixed(1)}s`.padEnd(14),
   `reset ${(sum(rows, 'resets') / rows.length).toFixed(2)}`.padEnd(12),
   `salip ${(sum(rows, 'passes') / rows.length).toFixed(1)}`.padEnd(12),
-  `laju ${(sum(rows, 'pace') / rows.length).toFixed(1)} m/s`,
+  `laju ${(sum(rows, 'pace') / rows.length).toFixed(1)} m/s`.padEnd(14),
+  `nitro ${(sum(rows, 'nitros') / rows.length).toFixed(1)}`.padEnd(10),
+  `gugup ${(sum(rows, 'rattled') / rows.length).toFixed(1)}`.padEnd(10),
+  `tutup ${(sum(rows, 'blocks') / rows.length).toFixed(1)}`,
 ].join(' ');
 
 async function main() {
@@ -58,7 +61,7 @@ async function main() {
   const jobs = [];
   for (let seed = 0; seed < Number(option('seeds', 2)); seed++) {
     for (const difficulty of ['easy', 'med', 'hard']) {
-      for (const trackId of tracks) jobs.push({ trackId, difficulty, seed, seconds: Number(option('seconds', 60)), rolling: option('start', '') === 'rolling' });
+      for (const trackId of tracks) jobs.push({ trackId, difficulty, seed, seconds: Number(option('seconds', 60)), rolling: option('start', '') === 'rolling', weather: option('weather', 'dry'), without: option('without') });
     }
   }
   // Sisakan dua inti supaya komputer tetap nyaman dipakai

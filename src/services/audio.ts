@@ -442,6 +442,32 @@ export class GameAudio {
     osc.stop(t + 0.1);
   }
 
+  /** Klik radio dibuka: dua nada pendek yang disaring sempit seperti pengeras suara kecil. */
+  radioClick() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const speaker = ctx.createBiquadFilter();
+    speaker.type = 'bandpass';
+    speaker.frequency.value = 1700;
+    speaker.Q.value = 1.4;
+    speaker.connect(this.sfxBus);
+    [1250, 1680].forEach((pitch, i) => {
+      const at = t + i * 0.07;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = pitch;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.07, at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
+      osc.connect(g);
+      g.connect(speaker);
+      osc.start(at);
+      osc.stop(at + 0.06);
+    });
+  }
+
   /** Beep countdown: rendah 3x, tinggi saat GO */
   beep(final: boolean) {
     if (!this.ctx) return;

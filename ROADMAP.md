@@ -231,8 +231,19 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Reset ke tempat kosong** — berlaku untuk pemain dan AI; dulu bisa muncul di atas mobil lain
 - [x] **Start bergulir** — barisan dipandu, lampu merah ditahan sampai mobil terdepan mendekati garis
 - [x] **Simulator balapan** (`npm run sim`) — 144 balapan: reset 112 → 2, waktu macet 4,5 → 0,1 detik per balapan, jumlah menyalip tetap
-- [ ] Kandidat berikutnya: start bergulir di kejuaraan, bukit di editor sirkuit, sifat menyalip yang beda tiap lawan
 
 ---
 
-**Status:** v1.2 ✅. Riwayat sebelumnya ada di log git.
+## 📻 v1.3 — Lawan yang Punya Karakter
+
+- [x] **Karakter lawan** (`entities/temperament.ts`) — Rio gugup dan melebar kalau ditempel, Sena menutup jalur sekali lalu memberi kesempatan, Dika mengerem telat dan ngotot menyalip
+- [x] **Nitro untuk lawan** — diisi dari slipstream seperti pemain, hanya dinyalakan di jalan lurus, dengan api knalpot
+- [x] **Radio lawan** — komentar pendek saat disalip, disenggol, ditempel, dan di lap terakhir; bisa dimatikan
+- [x] **Kejuaraan** — seri 2 dan 4 memakai start bergulir
+- [x] **Balapan hujan diukur** di semua sirkuit; pendaratan lompatan di aspal basah dibuat lebih hati-hati
+- [x] **HP tegak** — lampu start tidak lagi menutupi papan klasemen
+- [ ] Kandidat berikutnya: bukit di editor sirkuit, tayangan ulang momen terbaik, lawan yang ingat hasil balapan sebelumnya
+
+---
+
+**Status:** v1.3 ✅. Riwayat sebelumnya ada di log git.

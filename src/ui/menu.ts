@@ -403,6 +403,7 @@ export class Menu {
         </select>
       </label>
       <label class="chk"><input id="s-fx" type="checkbox" ${settings.reduceFx ? 'checked' : ''} /> ${t('set_reduce_fx')}</label>
+      <label class="chk"><input id="s-banter" type="checkbox" ${settings.banter ? 'checked' : ''} /> ${t('set_banter')}</label>
       <button class="mbtn" data-act="btnlayout">${t('btn_layout')}</button>
       ${backButton()}
     `);
@@ -420,6 +421,7 @@ export class Menu {
     on('s-sfx', 'input', (el) => { settings.sfx = parseFloat(el.value); });
     on('s-lang', 'change', (el) => { settings.lang = el.value as 'id' | 'en'; this.showSettings(); });
     on('s-fx', 'change', (el) => { settings.reduceFx = el.checked; });
+    on('s-banter', 'change', (el) => { settings.banter = el.checked; });
     this.bind({
       back: () => this.showMain(),
       btnlayout: () => this.cb.onEditButtons(),
@@ -482,7 +484,7 @@ export class Menu {
     ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     const duels = BOT_NAMES.map((name, i) => {
       const duel = stats.duels[`bot${i}`];
-      return duel ? `<tr><td>${name}</td><td></td><td>${duel.won} - ${duel.lost}</td></tr>` : '';
+      return `<tr><td>${name}</td><td><small>${t(`trait_${name}`)}</small></td><td>${duel ? `${duel.won} - ${duel.lost}` : '-'}</td></tr>`;
     }).join('');
     const achs = ACHIEVEMENTS.map((a) => {
       const has = progress.achievements.includes(a.id);
@@ -491,7 +493,7 @@ export class Menu {
     this.show(`
       <h2 class="painted">${t('statistics')}</h2>
       <table class="lb">${rows}</table>
-      ${duels ? `<h3>${t('stat_duels')}</h3><table class="lb">${duels}</table>` : ''}
+      <h3>${t('stat_duels')}</h3><table class="lb">${duels}</table>
       <h3>${t('achievements_title')} (${progress.achievements.length}/${ACHIEVEMENTS.length})</h3>
       <div class="achs">${achs}</div>
       ${backButton()}
@@ -564,7 +566,7 @@ function calendarTable(season: Season): string {
   return `<table class="lb">${CALENDAR.map((round, i) => {
     const winner = season.results[i]?.[0];
     const next = i === season.results.length && i > 0;
-    return `<tr class="${next ? 'me' : ''}"><td>${i + 1}</td><td>${icon(WEATHER_ICON[round.weather])} ${findTrack(round.trackId).name}</td>
+    return `<tr class="${next ? 'me' : ''}"><td>${i + 1}</td><td>${icon(WEATHER_ICON[round.weather])} ${findTrack(round.trackId).name}${round.start === 'rolling' ? ` <small>${t('start_rolling_round')}</small>` : ''}</td>
       <td>${winner ? `${medalIcon('gold')} ${escapeHtml(driverName(winner))}` : `${ROUND_LAPS} ${t('lap')}`}</td></tr>`;
   }).join('')}</table>`;
 }

@@ -86,6 +86,10 @@ const dict: Dict = {
   set_sfx: { id: 'Efek suara', en: 'Sound FX' },
   set_lang: { id: 'Bahasa', en: 'Language' },
   set_reduce_fx: { id: 'Kurangi efek kamera', en: 'Reduce camera effects' },
+  set_banter: { id: 'Celetukan lawan', en: 'Rival radio chatter' },
+  trait_Rio: { id: 'Sabar, tapi gugup kalau ditempel', en: 'Patient, but cracks under pressure' },
+  trait_Sena: { id: 'Menutup jalur', en: 'Blocks your line' },
+  trait_Dika: { id: 'Nekat, mengerem telat', en: 'Reckless, brakes late' },
   set_name: { id: 'Nama pemain', en: 'Player name' },
   // Statistik
   stat_distance: { id: 'Total jarak', en: 'Total distance' },
@@ -140,6 +144,7 @@ const dict: Dict = {
   diff_hard: { id: 'Sulit', en: 'Hard' },
   setup_start: { id: 'Cara start', en: 'Start' },
   start_grid: { id: 'Diam di grid', en: 'Standing' },
+  start_rolling_round: { id: 'start bergulir', en: 'rolling start' },
   start_rolling: { id: 'Bergulir', en: 'Rolling' },
   rolling_hint: { id: 'Mobilmu dipandu sampai lampu padam', en: 'Your car is guided until the lights go out' },
   setup_quali: { id: 'Kualifikasi', en: 'Qualifying' },

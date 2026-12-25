@@ -3,7 +3,8 @@ import type { Car, Surface } from './Car';
 import type { TrackData } from '../world/TrackData';
 import type { InputState } from '../ui/input';
 import { CAR_TUNING } from './carTuning';
-import { LanePlanner, locate, neighboursOf, type RoadPosition } from './traffic';
+import { LanePlanner, locate, neighboursOf, type Neighbour, type RoadPosition } from './traffic';
+import { Defence, EVEN_TEMPERED, Nerves, type DrivingStyle } from './temperament';
 import { LapTimer } from '../world/LapTimer';
 
 export interface BotSkill {
@@ -11,13 +12,18 @@ export interface BotSkill {
   topSpeed: number;
   /** Percepatan menyamping yang berani diambil di tikungan (m/s²) — makin besar makin nekat. */
   grip: number;
+  /** Kosong = pengemudi biasa. */
+  style?: DrivingStyle;
 }
 
 // Grip dikalibrasi dari pengukuran (__lab): setir penuh = ~20 m/s² menyamping di aspal kering.
 export const BOT_SKILLS: BotSkill[] = [
-  { topSpeed: 32, grip: 12.5 }, // Rio: hati-hati
-  { topSpeed: 36, grip: 14.5 }, // Sena: seimbang
-  { topSpeed: 40, grip: 16 }, // Dika: agresif
+  // Rio: hati-hati dan sabar, tapi gugup kalau ditempel
+  { topSpeed: 32, grip: 12.5, style: { braking: 0.9, boldness: 0.75, defence: 0, nerves: 1 } },
+  // Sena: seimbang, dan tidak memberi jalan
+  { topSpeed: 36, grip: 14.5, style: { braking: 1, boldness: 1, defence: 0.9, nerves: 0.25 } },
+  // Dika: nekat, mengerem paling telat
+  { topSpeed: 40, grip: 16, style: { braking: 1.2, boldness: 1.5, defence: 0, nerves: 0.4 } },
 ];
 
 const LINE_CUT = 0.95;          // jalur balap lebih pendek & landai dari garis tengah
@@ -33,6 +39,13 @@ const LOOK_BASE_M = 5;         // jarak titik bidik setir: dasar + sekian detik 
 const LOOK_SECONDS = 0.42;
 const WIDEST_LANE_M = 4.4;      // lebih mepet dari ini, tikungan cepat melempar mobil ke tembok
 const FLIGHT_INSIDE_M = 1.5;     // ancang-ancang ke sisi dalam sebelum ramp: selama melayang mobil terdorong ke luar
+const NITRO_PACE = 1.15;         // kecepatan puncak yang dikejar selama nitro
+const NITRO_READY = 0.6;         // muatan minimum sebelum dinyalakan
+const NITRO_PAUSE_S = 4;         // jeda antar semburan: satu semburan panjang, bukan kedip-kedip
+const NITRO_ROOM = { start: 6, hold: 1.5 } as const; // m/s ruang menambah laju: untuk menyalakan / menahan
+const NITRO_SIGHT_S = 2.4;       // sebelum menyalakan, jalan harus lurus sejauh ini ke depan
+const NITRO_BEND = { start: 1 / 90, hold: 1 / 45 } as const; // lengkungan (1/m) yang masih dianggap lurus: hentakannya mendorong ke luar
+const RATTLED_WIDE_M = 2.2;      // melebar ke luar saat gugup, sisi dalam terbuka
 const BACK_OFF_AFTER_S = 0.7;   // hidung menempel tembok selama ini -> mundur
 const BACK_OFF_S = 0.9;
 
@@ -48,7 +61,7 @@ export function speedLimitAt(track: TrackData, i: number, skill: BotSkill, direc
   const spacing = track.lapLength / n;
   // Aspal basah: cengkeraman menikung & rem turun bersama-sama
   const grip = skill.grip * track.grip;
-  const decel = BRAKE_DECEL * track.grip;
+  const decel = BRAKE_DECEL * track.grip * (skill.style?.braking ?? 1);
   let limit = skill.topSpeed;
   for (let k = 0; k < PROFILE_HORIZON; k += 2) {
     const at = (i + k * direction + n) % n;
@@ -59,8 +72,10 @@ export function speedLimitAt(track: TrackData, i: number, skill: BotSkill, direc
     const matters = THREE.MathUtils.smoothstep(bend, 0.005, 0.016);
     // Lembah tidak dianggap bonus: tikungan di kaki tanjakan jadi terlalu kencang & lawan saling tabrak
     const load = bend + (matters * grip * Math.max(0, track.crests[at])) / GRAVITY;
+    // Mendarat di aspal basah: roda butuh lebih lama lagi untuk menggigit
+    const control = track.control[at] < 1 ? track.control[at] * track.grip : 1;
     const climb = track.samples[at].y - track.samples[i].y;
-    const reachable = Math.sqrt(Math.max(9, (grip * track.control[at]) / load + 2 * decel * k * spacing + 2 * GRAVITY * climb));
+    const reachable = Math.sqrt(Math.max(9, (grip * control) / load + 2 * decel * k * spacing + 2 * GRAVITY * climb));
     if (reachable < limit) limit = reachable;
   }
   return limit;
@@ -94,18 +109,34 @@ export class Bot {
   private stallWindow = 0;
   private stallRef = -1;
   private readonly planner: LanePlanner;
+  private readonly nerves: Nerves;
+  private readonly defence: Defence;
+  /** Kemampuan yang sama dengan kecepatan puncak nitro. */
+  private readonly fullSend: BotSkill;
   private cruise = 0;
+  private nitro = false;
+  private nitroPause = 0;
   private pinned = 0;
   /** Sisa waktu mundur dari tembok. */
   private backingOff = 0;
 
   constructor(readonly car: Car, private readonly track: TrackData, private readonly skill: BotSkill) {
+    const style = skill.style ?? EVEN_TEMPERED;
     this.lapTimer = new LapTimer(track);
-    this.planner = new LanePlanner(Math.min(track.halfWidth - 1.6, WIDEST_LANE_M));
+    this.planner = new LanePlanner(Math.min(track.halfWidth - 1.6, WIDEST_LANE_M), style.boldness);
+    this.nerves = new Nerves(style.nerves);
+    this.defence = new Defence(style.defence);
+    this.fullSend = { ...skill, topSpeed: skill.topSpeed * NITRO_PACE };
     this.planner.startAt(locate(track, car.body.translation() as THREE.Vector3).offset);
   }
 
   get laps(): number { return this.lapTimer.lapCount; }
+
+  /** Mobil yang baru saja membuatnya gugup sampai melebar; sekali saja per kejadian. */
+  consumeRattler(): Car | null { return this.nerves.consumeRattler(); }
+
+  /** Berapa kali sudah menutup jalur pengejarnya. */
+  get blocks(): number { return this.defence.moves; }
 
   /** Lap sah + fraksi lintasan, untuk urutan posisi balapan. */
   totalProgress(): number {
@@ -155,22 +186,43 @@ export class Bot {
 
   /** Tentukan laju idaman dan jalur berdasarkan tikungan di depan serta mobil di sekitar. */
   private readRoad(dt: number, here: RoadPosition, playerProgress: number, traffic: readonly Car[]): void {
-    this.cruise = speedLimitAt(this.track, here.index, this.skill) * this.rubberBand(playerProgress);
     const speed = this.car.forwardSpeed();
     const ahead = 2 * this.lookAhead(speed);
+    const others = neighboursOf(this.car, here, this.track, traffic);
+    this.nerves.update(dt, speed, others);
+    const burning = this.wantsNitro(here.index, speed, ahead);
+    this.nitroPause = this.nitro && !burning ? NITRO_PAUSE_S : Math.max(0, this.nitroPause - dt);
+    this.nitro = burning;
+    const limit = speedLimitAt(this.track, here.index, this.nitro ? this.fullSend : this.skill);
+    this.cruise = limit * this.rubberBand(playerProgress) * this.nerves.pace;
     this.planner.plan(
       dt,
-      { offset: here.offset, speed, cruise: this.cruise, home: this.homeLane(here.index, ahead) },
-      neighboursOf(this.car, here, this.track, traffic),
+      { offset: here.offset, speed, cruise: this.cruise, home: this.homeLane(dt, here, speed, ahead, others) },
+      others,
       (lane) => this.fitLane(lane, here.index, ahead),
     );
   }
 
-  /** Jalur saat jalan lega: garis tengah, kecuali menjelang & selama lompatan. */
-  private homeLane(from: number, ahead: number): number {
+  /** Jalur saat jalan lega: garis tengah, kecuali ada lompatan, sedang gugup, atau menutup jalur pengejar. */
+  private homeLane(dt: number, here: RoadPosition, speed: number, ahead: number, others: readonly Neighbour[]): number {
+    const block = this.defence.update(dt, { offset: here.offset, speed }, others);
+    const front = (here.index + ahead) % this.track.samples.length;
+    const inside = Math.sign(this.track.curvatureAt(front));
+    if (this.track.control[front] < 1) return inside * FLIGHT_INSIDE_M;
+    if (this.nerves.slipping) return -inside * RATTLED_WIDE_M;
+    return block ?? 0;
+  }
+
+  /** Nitro hanya untuk lurusan yang masih panjang, tanpa mobil yang menghalangi di depan. */
+  private wantsNitro(from: number, speed: number, ahead: number): boolean {
+    if (this.nitroPause > 0 || this.nerves.slipping) return false;
+    if (this.car.nitroCharge < (this.nitro ? 0.02 : NITRO_READY)) return false;
     const n = this.track.samples.length;
-    const landing = (from + ahead) % n;
-    return this.track.control[landing] < 1 ? Math.sign(this.track.curvatureAt(landing)) * FLIGHT_INSIDE_M : 0;
+    const sight = this.nitro ? ahead : Math.round((speed * NITRO_SIGHT_S * n) / this.track.lapLength);
+    if (this.track.control[(from + ahead) % n] < 1 || this.track.control[(from + sight) % n] < 1) return false;
+    if (this.sharpestBend(from, sight) > (this.nitro ? NITRO_BEND.hold : NITRO_BEND.start)) return false;
+    const room = Math.min(speedLimitAt(this.track, from, this.fullSend), this.planner.speedCap) - speed;
+    return room > (this.nitro ? NITRO_ROOM.hold : NITRO_ROOM.start);
   }
 
   /** Jarak titik bidik setir, dalam sampel lintasan: makin kencang makin jauh. */
@@ -212,7 +264,7 @@ export class Bot {
       throttle: speed < target ? 1 : 0,
       brake: speed > target + 1.5 ? 0.9 : 0,
       handbrake: false,
-      nitro: false,
+      nitro: this.nitro,
       lookBack: false,
     };
   }

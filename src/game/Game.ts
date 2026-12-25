@@ -566,7 +566,7 @@ export class Game implements ModeHost {
     if (!season || !round) return;
     this.start({
       trackId: round.trackId, carId: progress.car, mode: 'race', championship: true, gridSlot: playerGridSlot(season),
-      opts: { laps: ROUND_LAPS, difficulty: season.difficulty, quali: false, weather: round.weather },
+      opts: { laps: ROUND_LAPS, difficulty: season.difficulty, quali: false, weather: round.weather, start: round.start },
     });
   }
 

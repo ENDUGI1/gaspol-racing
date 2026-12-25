@@ -7,6 +7,8 @@ export interface Settings {
   sfx: number;   // 0..1
   lang: 'id' | 'en';
   reduceFx: boolean;
+  /** Celetukan lawan lewat radio. */
+  banter: boolean;
   playerName: string;
   /** Posisi kustom tombol sentuh (persen viewport), diatur lewat layout editor */
   btnLayout: Record<string, { x: number; y: number }>;
@@ -20,6 +22,7 @@ const defaultSettings: Settings = {
   sfx: 0.9,
   lang: 'id',
   reduceFx: false,
+  banter: true,
   playerName: '',
   btnLayout: {},
 };

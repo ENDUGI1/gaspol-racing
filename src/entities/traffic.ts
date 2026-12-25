@@ -17,6 +17,7 @@ export interface RoadPosition {
 }
 
 export interface Neighbour {
+  car: Car;
   /** Meter di depan (+) atau di belakang (-) kita. */
   ahead: number;
   offset: number;
@@ -49,7 +50,7 @@ export function neighboursOf(car: Car, here: RoadPosition, track: TrackData, tra
     if (ahead < -track.lapLength / 2) ahead += track.lapLength;
     const v = other.body.linvel();
     const tan = track.tangents[there.index];
-    found.push({ ahead, offset: there.offset, speed: v.x * tan.x + v.z * tan.z });
+    found.push({ car: other, ahead, offset: there.offset, speed: v.x * tan.x + v.z * tan.z });
   }
   return found;
 }
@@ -107,8 +108,11 @@ export class LanePlanner {
   private goal = 0;
   private settle = 0;
 
-  /** @param room jarak terjauh dari garis tengah yang masih nyaman */
-  constructor(private readonly room: number) {}
+  /**
+   * @param room jarak terjauh dari garis tengah yang masih nyaman
+   * @param boldness seberapa dini dan ngotot menyalip (1 = biasa)
+   */
+  constructor(private readonly room: number, private readonly boldness = 1) {}
 
   /** Mulai dari jalur ini (grid, atau setelah dikembalikan ke lintasan). */
   startAt(offset: number): void {
@@ -130,7 +134,7 @@ export class LanePlanner {
   }
 
   private chooseGoal(me: Self, others: readonly Neighbour[], fit: (lane: number) => number): number {
-    const reach = THREE.MathUtils.clamp(6 + me.speed * 0.6, 10, 28);
+    const reach = THREE.MathUtils.clamp(6 + me.speed * 0.6, 10, 28) * this.boldness;
     const blocker = others
       .filter((n) => n.ahead > 0 && n.ahead < reach && n.speed < me.cruise - 0.8 && Math.abs(n.offset - me.offset) < CLEAR_WIDTH)
       .sort((a, b) => a.ahead - b.ahead)[0];
@@ -176,7 +180,7 @@ export class LanePlanner {
       const spare = gap - (pace < 4 ? STOPPED_GAP : FOLLOW_GAP);
       let limit = spare > 0 ? Math.sqrt(pace * pace + 2 * FOLLOW_DECEL * spare) : pace * 0.9;
       const slippingPast = Math.abs(n.offset - lane) >= CLEAR_WIDTH - 0.3 && !pinched;
-      if (slippingPast) limit = Math.max(limit, pace + SQUEEZE_CLOSING);
+      if (slippingPast) limit = Math.max(limit, pace + SQUEEZE_CLOSING * this.boldness);
       cap = Math.min(cap, limit);
     }
     return cap;

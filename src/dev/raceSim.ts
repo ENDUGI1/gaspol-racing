@@ -6,17 +6,24 @@ import { CARS } from '../entities/carPresets';
 import { TRACKS, findTrack } from '../world/tracks';
 import { settings } from '../data/settings';
 import { countdownSeconds } from '../game/systems/Countdown';
+import type { BotSkill } from '../entities/Bot';
+import { EVEN_TEMPERED, type DrivingStyle } from '../entities/temperament';
 import { FIXED_DT } from '../core/constants';
 import type { Difficulty } from '../game/types';
 import type { InputState } from '../ui/input';
+import type { WeatherPlan } from '../world/weather';
 
-export interface SimJob { trackId: string; difficulty: Difficulty; seed: number; seconds: number; rolling?: boolean }
+export interface SimJob { trackId: string; difficulty: Difficulty; seed: number; seconds: number; rolling?: boolean; weather?: WeatherPlan; without?: string }
 export interface SimResult extends SimJob {
   /** Benturan terasa (> 0.3) semua mobil. */
   hits: number;
   /** Detik-mobil di bawah 5 m/s setelah selepas start. */
   stuck: number;
   resets: number;
+  /** Kejadian khas karakter lawan (tanpa mobil pemain). */
+  nitros: number;
+  rattled: number;
+  blocks: number;
   /** Berapa kali urutan dua mobil bertukar. */
   passes: number;
   /** Kecepatan rata-rata (m/s) sepanjang lintasan. */
@@ -34,17 +41,24 @@ const LAUNCH_S = 3;
 
 export const trackIds = TRACKS.flatMap((t) => [t.id, `${t.id}-r`]);
 
+/** Hilangkan satu sifat (atau 'semua') untuk mencari tahu sifat mana yang menyebabkan sesuatu. */
+function tamed(skill: BotSkill, trait?: string): BotSkill {
+  if (!trait || !skill.style) return skill;
+  if (trait === 'semua') return { ...skill, style: EVEN_TEMPERED };
+  return { ...skill, style: { ...skill.style, [trait]: EVEN_TEMPERED[trait as keyof DrivingStyle] } };
+}
+
 export async function simulate(job: SimJob): Promise<SimResult> {
   await RAPIER.init();
   settings.quality = 'low';
   const def = findTrack(job.trackId);
   const session = new RaceSession({
-    def, preset: CARS[job.seed % CARS.length], gridSlot: job.seed % 4, bots: botsFor({ laps: 9, difficulty: job.difficulty, quali: false }), rollingStart: job.rolling,
+    def, preset: CARS[job.seed % CARS.length], gridSlot: job.seed % 4, bots: botsFor({ laps: 9, difficulty: job.difficulty, quali: false }).map((s) => tamed(s, job.without)), rollingStart: job.rolling, weather: job.weather,
   });
   session.engageAutopilot();
   const { track, bots } = session;
   const cars = [session.car, ...bots.map((b) => b.car)];
-  const result: SimResult = { ...job, hits: 0, stuck: 0, resets: 0, passes: 0, pace: 0, spots: [], slow: [] };
+  const result: SimResult = { ...job, hits: 0, stuck: 0, resets: 0, nitros: 0, rattled: 0, blocks: 0, passes: 0, pace: 0, spots: [], slow: [] };
   const spot = (i: number) => result.spots.push(track.progressOf(cars[i].group.position).toFixed(2));
   cars.forEach((car, i) => {
     const reset = car.reset.bind(car);
@@ -59,6 +73,10 @@ export async function simulate(job: SimJob): Promise<SimResult> {
   for (let k = 0; k < ticks; k++) {
     session.simulate(FIXED_DT, () => IDLE, true);
     cars.forEach((car) => { if (car.consumeCrash() > HIT) result.hits++; });
+    for (const bot of bots) {
+      if (bot.car.consumeNitroStart()) result.nitros++;
+      if (bot.consumeRattler()) result.rattled++;
+    }
     if (k * FIXED_DT < LAUNCH_S) continue;
     cars.forEach((car) => {
       if (car.speedKmh() / 3.6 >= CRAWL) return;
@@ -72,6 +90,7 @@ export async function simulate(job: SimJob): Promise<SimResult> {
   }
   const travelled = pilots.reduce((sum, p, i) => sum + p.totalProgress() - start[i], 0) / pilots.length;
   result.pace = (travelled * track.lapLength) / job.seconds;
+  result.blocks = bots.reduce((sum, b) => sum + b.blocks, 0);
   session.dispose();
   return result;
 }

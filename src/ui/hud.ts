@@ -84,6 +84,7 @@ export class Hud {
   private heatEl = document.getElementById('heat')!;
   private wrongEl = document.getElementById('wrongway')!;
   private toastEl = document.getElementById('toast')!;
+  private radioEl = document.getElementById('radio')!;
   private towerEl = document.getElementById('tower')!;
   private sectorsEl = document.getElementById('sectors')!;
   private sectorEls = [...document.querySelectorAll<HTMLElement>('#sectors > i')];
@@ -105,6 +106,7 @@ export class Hud {
 
   /** Siapkan jalur minimap untuk sirkuit aktif */
   setTrack(track: TrackData) {
+    this.clearMessages();
     const xs = track.samples.map((s) => s.x);
     const zs = track.samples.map((s) => s.z);
     const minX = Math.min(...xs), maxX = Math.max(...xs);
@@ -317,6 +319,25 @@ export class Hud {
     this.toastEl.classList.add('show');
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 3200);
+  }
+
+  private radioTimer: number | null = null;
+
+  /** Celetukan lawan di bawah papan klasemen. */
+  showRadio(name: string, color: string, text: string) {
+    const [head, line] = this.radioEl.children as unknown as HTMLElement[];
+    head.textContent = name;
+    line.textContent = text;
+    this.radioEl.style.setProperty('--who', color);
+    this.radioEl.classList.add('show');
+    if (this.radioTimer) clearTimeout(this.radioTimer);
+    this.radioTimer = window.setTimeout(() => this.radioEl.classList.remove('show'), 3400);
+  }
+
+  /** Sesi baru: buang pesan sisa balapan sebelumnya. */
+  private clearMessages() {
+    this.radioEl.classList.remove('show');
+    document.getElementById('delta')!.style.display = 'none';
   }
 
   private deltaTimer: number | null = null;

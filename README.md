@@ -26,6 +26,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 
 - 🏎️ **Handling arcade yang berkarakter**: ketuk rem tangan untuk masuk drift, tahan sudutnya dengan gas dan setir, lepas untuk dorongan ekstra. Girboks 6 percepatan, bodi limbung mengikuti beban, di atas fisika raycast vehicle Rapier
 - ⛰️ **Lintasan berbukit**: tanjakan, turunan, dan puncak bukit di keempat sirkuit, sampai beda tinggi 13 m di pegunungan. Mobil benar-benar melayang di Pantai Sunset, dan lompatan panjang dihadiahi nitro
+- 📻 **Tiga lawan dengan karakter**: Rio gugup kalau ditempel, Sena menutup jalur, Dika mengerem paling telat. Mereka memakai nitro dan berkomentar lewat radio (bisa dimatikan di Setelan)
 - 🚦 **Dua cara start**: diam di grid dengan lampu ala F1, atau **bergulir**, barisan sudah melaju saat lampu padam
 - 🚨 **Kabur dari Patroli**: bertahan 5 level siaga dari regu patroli yang mengejar, mengepung, dan memasang blokade. Skornya denda, hasilnya selembar surat tilang
 - 🚙 **Semua model dibuat sendiri lewat kode**: 5 mobil pemain, 3 mobil lawan (Patroli, Angkot 07, Badak V8), tribun, pit, warung kopi, billboard, umbul-umbul. Nol unduhan model 3D
@@ -98,7 +99,7 @@ Hasilnya di folder `dist/`, siap di-deploy ke hosting statis mana pun (Vercel, N
 npm run sim -- --seeds 6 --spots
 ```
 
-Menjalankan 144 balapan tanpa layar secara paralel (sekitar satu menit), lalu melaporkan benturan, waktu macet, reset, dan jumlah menyalip per sirkuit. Tambahkan `--start rolling` atau `--tracks gp,malam` untuk mempersempit.
+Menjalankan 144 balapan tanpa layar secara paralel (sekitar satu menit), lalu melaporkan benturan, waktu macet, reset, dan jumlah menyalip per sirkuit. Tambahkan `--start rolling`, `--weather rain`, atau `--tracks gp,malam` untuk mempersempit, dan `--without defence` (atau `nerves`, `braking`, `boldness`, `semua`) untuk mematikan satu sifat dan melihat pengaruhnya.
 
 ## Arsitektur
 
@@ -123,6 +124,7 @@ src/
 │   ├── carTuning.ts        semua angka handling di satu tempat
 │   ├── carPresets.ts       daftar mobil
 │   ├── Bot.ts, ghost.ts    AI lawan & rekaman ghost
+│   ├── temperament.ts      karakter lawan: gugup saat ditempel, menutup jalur
 │   ├── traffic.ts          membaca lalu lintas: kapan menyalip, kapan sabar, tempat kosong untuk reset
 ├── world/                  sirkuit (TrackData, elevation, edge, trackBuilder, trackside, obstacles), alam (sky, weather, atmosphere, terrain,
 │                           vegetation, city), structures/ (tribun, pit, warung, umbul-umbul), tekstur prosedural, partikel, gerbang rush
@@ -137,7 +139,7 @@ src/
 │   ├── MirrorView.ts       pemandangan belakang untuk kaca spion
 │   ├── PhotoMode.ts, LapTimer.ts, types.ts
 │   ├── modes/              GameMode (interface) + TimeTrial, RaceVsAi, Championship, Qualifying, Drift, Rush
-│   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), AudioDirector, VehicleFx, ProgressTracker,
+│   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), RivalRadio (celetukan lawan), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
 ├── ui/                     style.css, ikon SVG, HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
 └── services/               audio (WebAudio) & leaderboard (Supabase)

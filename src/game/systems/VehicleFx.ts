@@ -80,6 +80,11 @@ export class VehicleFx {
     }
     if (state.onGrass && state.speedKmh > 25) this.trail(this.dust, player, dt * 34, 1.8);
     if (player.nitroActive || player.boostTime > 0) this.exhaust(player, velocity);
+    for (const rival of rivals) {
+      if (!rival.nitroActive) continue;
+      const rv = rival.body.linvel();
+      this.exhaust(rival, new THREE.Vector3(rv.x, 0, rv.z));
+    }
 
     if (this.spray && this.weather.wetness > 0.35) {
       for (const car of [player, ...rivals]) {

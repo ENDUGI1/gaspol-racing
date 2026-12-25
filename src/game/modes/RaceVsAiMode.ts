@@ -6,6 +6,8 @@ import { stats, markStatsDirty, recordDuels } from '../../data/progress';
 import { unlockAchievement } from '../../data/achievements';
 import { settings } from '../../data/settings';
 import { t } from '../../core/i18n';
+import { RivalRadio } from '../systems/RivalRadio';
+import type { RaceSession } from '../RaceSession';
 import type { Telemetry } from '../systems/Telemetry';
 import type { TowerRow, HudStatus } from '../../ui/hud';
 
@@ -27,6 +29,8 @@ export class RaceVsAiMode extends BaseMode {
   private lapTimes: number[] = [];
   /** Waktu total tiap bot yang sudah finis (ms sejak lampu padam), menurut indeks bot. */
   private botFinishMs = new Map<number, number>();
+  private radio!: RivalRadio;
+  private started = false;
   private startedAt = 0;
   private now = 0;
 
@@ -41,19 +45,33 @@ export class RaceVsAiMode extends BaseMode {
     return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts), rollingStart: this.opts.start === 'rolling' };
   }
 
+  attach(session: RaceSession): void {
+    super.attach(session);
+    this.radio = new RivalRadio(this.host.hud, this.host.audio, session);
+  }
+
   onGo(now: number): void {
+    this.started = true;
     this.startedAt = this.now = now;
+    this.radio.onGo(now);
   }
 
   onLapComplete(ms: number): void {
     this.lapTimes.push(ms);
     this.delta.record(ms);
-    if (this.session.lapTimer.lapCount >= this.opts.laps) this.finishRace();
+    const left = this.opts.laps - this.session.lapTimer.lapCount;
+    if (left <= 0) this.finishRace();
+    else if (left === 1) this.radio.lastLap(this.now);
+  }
+
+  afterFrame(dt: number): void {
+    if (!this.started) this.radio.introduce(dt);
   }
 
   update(tm: Telemetry): void {
     this.now = tm.now;
     this.recordBotFinishers();
+    this.radio.update(tm);
   }
 
   hudStatus(): HudStatus {

@@ -1,18 +1,18 @@
 import { BOT_NAMES } from '../core/constants';
 import { t } from '../core/i18n';
-import type { Difficulty } from '../game/types';
+import type { Difficulty, StartStyle } from '../game/types';
 import type { WeatherPlan } from '../world/weather';
 import { progress, saveProgress, stats, markStatsDirty } from './progress';
 import { unlockAchievement } from './achievements';
 import { settings } from './settings';
 
-export interface Round { trackId: string; weather: WeatherPlan }
+export interface Round { trackId: string; weather: WeatherPlan; start?: StartStyle }
 
 export const CALENDAR: readonly Round[] = [
   { trackId: 'gp', weather: 'dry' },
-  { trackId: 'pantai', weather: 'dynamic' },
+  { trackId: 'pantai', weather: 'dynamic', start: 'rolling' },
   { trackId: 'gunung', weather: 'rain' },
-  { trackId: 'gp-r', weather: 'dynamic' },
+  { trackId: 'gp-r', weather: 'dynamic', start: 'rolling' },
   { trackId: 'malam', weather: 'rain' },
 ];
 export const ROUND_LAPS = 2;
