@@ -1,3 +1,4 @@
+import { downloadBlob } from '../core/download';
 import type { Dock } from '../ui/menu';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -130,11 +131,7 @@ export class RenderPipeline {
     this.render();
     this.canvas.toBlob((blob) => {
       if (!blob) return;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      downloadBlob(blob, filename);
     });
   }
 

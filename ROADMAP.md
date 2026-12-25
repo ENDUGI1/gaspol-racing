@@ -242,8 +242,18 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **Kejuaraan** — seri 2 dan 4 memakai start bergulir
 - [x] **Balapan hujan diukur** di semua sirkuit; pendaratan lompatan di aspal basah dibuat lebih hati-hati
 - [x] **HP tegak** — lampu start tidak lagi menutupi papan klasemen
-- [ ] Kandidat berikutnya: bukit di editor sirkuit, tayangan ulang momen terbaik, lawan yang ingat hasil balapan sebelumnya
 
 ---
 
-**Status:** v1.3 ✅. Riwayat sebelumnya ada di log git.
+## 🎬 v1.4 — Tayangan Ulang Momen Terbaik
+
+- [x] **Perekam balapan** (`game/replay/Recording.ts`) — posisi semua mobil 30 kali per detik, maksimal 10 menit
+- [x] **Penilai momen** — salipan, merebut posisi 1, lompatan, drift, benturan, finis tipis, lolos/tertangkap patroli; paling banyak 4 klip yang beragam
+- [x] **Kamera sinematik + gerak lambat** di puncak tiap kejadian, lengkap dengan asap, api nitro, dan suara mesin yang ikut melambat
+- [x] **Simpan video** — klip direkam langsung di perangkat (MP4 atau WebM), tidak diunggah ke mana pun
+- [x] **Perbaikan posisi balapan** — mobil tidak lagi terbaca mundur satu putaran sesaat di garis finis
+- [ ] Kandidat berikutnya: bukit di editor sirkuit, lawan yang ingat hasil balapan sebelumnya
+
+---
+
+**Status:** v1.4 ✅. Riwayat sebelumnya ada di log git.

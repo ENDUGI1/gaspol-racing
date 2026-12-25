@@ -39,6 +39,7 @@ export interface MenuCallbacks {
   onEditButtons: () => void;
   onResume: () => void;
   onQuit: () => void;
+  onReplay: () => void;
   onSettingsChanged: () => void;
 }
 
@@ -501,7 +502,8 @@ export class Menu {
     this.bind({ back: () => this.showMain() });
   }
 
-  showResults(d: ResultData) {
+  /** @param replayable ada momen yang bisa diputar ulang */
+  showResults(d: ResultData, replayable = false) {
     const def = findTrack(d.trackId);
     const { headline, body } = resultView(d);
     this.show(`
@@ -509,6 +511,7 @@ export class Menu {
       ${d.newRecord ? `<div class="bigmedal">${icon('star')}${t('new_record')}</div>` : ''}
       ${d.medal ? `<div class="bigmedal">${medalIcon(d.medal)}${t(`medal_${d.medal}`)}</div>` : ''}
       ${body}
+      ${replayable ? `<button class="mbtn" data-act="replay">${icon('play')}${t('replay')}</button>` : ''}
       <div class="mrow">
         ${d.championship
           ? `<button class="mbtn primary" data-act="season">${t('season_continue')}</button>`
@@ -518,6 +521,7 @@ export class Menu {
     `);
     this.bind({
       retry: () => this.cb.onStart(d.trackId, progress.car, d.mode, d.mode === 'race' ? { ...this.raceOpts } : undefined),
+      replay: () => this.cb.onReplay(),
       season: () => { this.cb.onQuit(); this.showSeason(); },
       menu: () => { this.cb.onQuit(); this.showMain(); },
     });

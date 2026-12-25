@@ -4,6 +4,8 @@
 
 ![Start di GP Nusantara](docs/gp-start.jpg)
 
+![Tayangan ulang lompatan di Pantai Sunset](docs/tayangan-ulang.jpg)
+
 | Lompatan di Pantai Sunset | Tanjakan Pegunungan Hujan | Bukit kota Neon Malam |
 |---|---|---|
 | ![Mobil melayang](docs/lompat.jpg) | ![Tanjakan basah](docs/tanjakan-gunung.jpg) | ![Bukit kota](docs/bukit-malam.jpg) |
@@ -48,6 +50,7 @@ Game balap mobil 3D yang jalan langsung di browser — bisa dimainkan di **deskt
 - 🥇 Medali emas/perak/perunggu per sirkuit + tantangan harian + 12 achievements
 - 🔥 **Nitro** dari drift, asap ban, bekas ban, bodi penyok saat tabrakan, sorak penonton
 - 🔧 **Track editor** — gambar sirkuitmu sendiri, bagikan via link
+- 🎬 **Tayangan ulang momen terbaik** — salipan, lompatan, drift, dan finis tipis dipilih otomatis lalu diputar dari kamera sinematik dengan gerak lambat; bisa disimpan jadi video
 - 📷 **Foto mode** — kamera bebas + unduh screenshot
 - 🎥 4 mode kamera termasuk kokpit setir kanan dengan **kaca spion yang benar-benar memantulkan lawan** di belakang
 - 🌐 **Leaderboard global** (Supabase) dengan anti-cheat
@@ -134,6 +137,7 @@ src/
 │   ├── RenderPipeline.ts   renderer HDR, bloom, lensa, resolusi dinamis
 │   ├── CameraRig.ts        kamera pemain: chase/dekat/kap/kokpit
 │   ├── TvDirector.ts       sutradara siaran TV (menu & setelah finis)
+│   ├── replay/             Recording (posisi semua mobil), Highlights (penilai momen), ReplayCamera, Replay (pemutar)
 │   ├── Showroom.ts         ruang pamer garasi
 │   ├── Podium.ts           panggung juara di akhir musim
 │   ├── MirrorView.ts       pemandangan belakang untuk kaca spion
@@ -142,7 +146,7 @@ src/
 │   └── systems/            Countdown (lampu F1), Formation (barisan start bergulir), RivalRadio (celetukan lawan), AudioDirector, VehicleFx, ProgressTracker,
 │                           Tutorial, QualityGovernor, DeviceComfort, Telemetry
 ├── ui/                     style.css, ikon SVG, HUD, menu, input (keyboard/sentuh/gamepad/tilt), editor sirkuit & tombol
-└── services/               audio (WebAudio) & leaderboard (Supabase)
+└── services/               audio (WebAudio), perekam video, leaderboard (Supabase)
 ```
 
 ## Kredit

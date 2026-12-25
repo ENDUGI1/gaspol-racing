@@ -37,13 +37,19 @@ import { trackSelfTooClose } from '../world/TrackData';
 import { progress, saveProgress, trackProgress } from '../data/progress';
 import { nextRound, playerGridSlot, ROUND_LAPS, seasonTable } from '../data/championship';
 import { settings } from '../data/settings';
+import { Recording } from './replay/Recording';
+import { Highlights, type Ending } from './replay/Highlights';
+import { Replay } from './replay/Replay';
+import { ReplayScreen } from '../ui/ReplayScreen';
+import { VideoCapture, videoCaptureAvailable } from '../services/videoCapture';
+import { downloadBlob } from '../core/download';
 import { onAchievement } from '../data/achievements';
 import { trackFromCurrentUrl, type TrackPoints } from '../core/trackLink';
 import { CUSTOM_TRACK_HALF_WIDTH, DEV } from '../core/constants';
 import { formatDecimal } from '../core/format';
 import { t } from '../core/i18n';
 
-type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo';
+type GameState = 'boot' | 'menu' | 'countdown' | 'racing' | 'finished' | 'paused' | 'photo' | 'replay';
 
 const MAX_FRAME_DT = 0.05;
 const HITSTOP_MS = 70;         // jeda sesaat pada benturan keras: memberi "bobot"
@@ -51,6 +57,7 @@ const HITSTOP_TIME_SCALE = 0.05;
 const HEAVY_CRASH = 0.7;
 const SLOW_MOTION_SCALE = 0.28;
 const FLIP_RESET_S = 2.5;
+const RECORD_PAST_FINISH_S = 1.6;
 
 /**
  * Orkestrator: state machine (menu -> countdown -> balapan -> hasil) dan game loop.
@@ -63,6 +70,7 @@ export class Game implements ModeHost {
   private readonly pipeline: RenderPipeline;
   private readonly cameraRig: CameraRig;
   private readonly photo: PhotoMode;
+  private readonly replayScreen: ReplayScreen;
   private readonly tv: TvDirector;
   private readonly showroom: Showroom;
   private readonly mirror: MirrorView;
@@ -80,6 +88,12 @@ export class Game implements ModeHost {
   private session: RaceSession | null = null;
   private mode: GameMode | null = null;
   private sectors: SectorTimer | null = null;
+  private recording: Recording | null = null;
+  private highlights: Highlights | null = null;
+  private replay: Replay | null = null;
+  private video: VideoCapture | null = null;
+  private result: ResultData | null = null;
+  private recordLeft = 0;
   private lastFrame = performance.now();
   private clockOffset = 0;
   private timers: number[] = [];
@@ -110,6 +124,11 @@ export class Game implements ModeHost {
     this.photo = new PhotoMode(canvas, this.pipeline.camera, {
       onSave: () => this.pipeline.saveScreenshot(`gaspol-racing-${Date.now()}.png`),
       onExit: () => this.exitPhoto(),
+    });
+    this.replayScreen = new ReplayScreen({
+      onNext: () => this.replay?.next(),
+      onSave: () => this.recordVideo(),
+      onExit: () => this.exitReplay(),
     });
     this.input = new Input({
       onReset: () => { if (this.state === 'racing') this.session?.recoverPlayer(); },
@@ -147,6 +166,9 @@ export class Game implements ModeHost {
   finish(banner: string, result: ResultData, delayMs: number): void {
     if (this.state !== 'racing') return;
     this.state = 'finished';
+    this.result = result;
+    this.recordLeft = RECORD_PAST_FINISH_S;
+    if (this.recording && !this.recording.full) this.highlights?.finish(this.recording.time, endingOf(result));
     this.input.enabled = false;
     this.hud.showCenterText(banner);
     const arrested = result.ticket !== undefined && !result.ticket.escaped;
@@ -161,7 +183,7 @@ export class Game implements ModeHost {
     document.body.classList.add('broadcast');
     this.later(delayMs, () => {
       this.hud.showCenterText('');
-      this.menu.showResults(result);
+      this.menu.showResults(result, this.replayable);
     });
   }
 
@@ -208,6 +230,9 @@ export class Game implements ModeHost {
     };
     this.session = session;
     this.mode = mode;
+    this.recording = new Recording(session.allCars);
+    this.highlights = new Highlights(session);
+    this.result = null;
     this.sectors = sectors;
     this.fitCockpit();
     this.fitMirror();
@@ -242,6 +267,9 @@ export class Game implements ModeHost {
   }
 
   private disposeSession(): void {
+    this.closeReplay();
+    this.recording = null;
+    this.highlights = null;
     this.pipeline.detach();
     this.session?.dispose();
     this.session = null;
@@ -339,6 +367,83 @@ export class Game implements ModeHost {
     this.menu.showPause();
   }
 
+  // ---------- Tayangan ulang ----------
+
+  private get replayable(): boolean { return (this.highlights?.best().length ?? 0) > 0; }
+
+  private enterReplay(): void {
+    const { session, recording, highlights } = this;
+    if (this.state !== 'finished' || !session || !recording || !highlights) return;
+    this.state = 'replay';
+    this.menu.hide();
+    this.audio.silenceDriving();
+    session.celebrate(0);
+    const moments = highlights.best();
+    this.replayScreen.show(moments.length, videoCaptureAvailable());
+    this.replay = new Replay(session, recording, moments, this.pipeline.camera, (moment, i) => this.replayScreen.clip(moment, i));
+  }
+
+  private updateReplay(replay: Replay, dt: number): void {
+    const hero = replay.update(dt);
+    if (!hero) {
+      this.exitReplay();
+      return;
+    }
+    this.pipeline.frameBesidePanel(this.menu.dock);
+    this.pipeline.setSpeedBlur(0);
+    // Gerak lambat terdengar juga: nada mesin ikut turun
+    const pitch = (hero.car.preset.pitch ?? 1) * (0.55 + 0.45 * replay.rate);
+    this.audio.updateEngine(hero.rpm, 0.7, hero.nitro, pitch);
+    this.audio.setScreech(hero.drifting && hero.airTime === 0 ? 0.6 * replay.rate : 0);
+  }
+
+  /** Putar dari awal sambil merekam layar; disimpan begitu klip terakhir selesai. */
+  private recordVideo(): void {
+    if (!this.replay || this.video) return;
+    try {
+      this.video = new VideoCapture(this.pipeline.canvas, this.audio.stream());
+    } catch {
+      this.hud.showToast(t('replay_failed'), 'alert');
+      return;
+    }
+    this.replayScreen.setSaving(true);
+    this.replay.restart();
+  }
+
+  private async saveVideo(video: VideoCapture): Promise<void> {
+    const { blob, extension } = await video.finish();
+    if (blob.size === 0) {
+      this.hud.showToast(t('replay_failed'), 'alert');
+      return;
+    }
+    downloadBlob(blob, `gaspol-racing-${Date.now()}.${extension}`);
+    this.hud.showToast(t('replay_saved'), 'check');
+  }
+
+  private exitReplay(): void {
+    if (this.state !== 'replay' || !this.result) return;
+    const finished = this.replay?.done === true;
+    const video = this.video;
+    this.video = null;
+    if (video && finished) void this.saveVideo(video);
+    else video?.cancel();
+    this.closeReplay();
+    this.state = 'finished';
+    this.tv.reset(this.result.ticket !== undefined && !this.result.ticket.escaped);
+    if (this.result.playerWon) this.session?.celebrate(Infinity);
+    this.menu.showResults(this.result, true);
+  }
+
+  private closeReplay(): void {
+    if (!this.replay) return;
+    this.replay.leave();
+    this.replay = null;
+    this.video?.cancel();
+    this.video = null;
+    this.replayScreen.hide();
+    this.audio.silenceDriving();
+  }
+
   private cycleCamera(): void {
     const mode = this.cameraRig.cycle();
     this.fitCockpit();
@@ -371,6 +476,8 @@ export class Game implements ModeHost {
     const mode = this.mode;
     if (session && this.state === 'photo') {
       this.photo.aim(session.car.group.position);
+    } else if (this.replay && this.state === 'replay') {
+      this.updateReplay(this.replay, dt);
     } else if (session && mode && this.isSimulating()) {
       this.step(session, mode, dt, now);
     } else if (this.state === 'menu') {
@@ -428,6 +535,7 @@ export class Game implements ModeHost {
     const tm = readTelemetry(session, this.input.get(), dt, now);
     const racing = this.state === 'racing';
 
+    this.record(tm, simDt);
     if (racing) this.updateRace(session, mode, tm);
     mode.afterFrame(simDt);
     this.updateFeedback(session, tm, racing);
@@ -439,6 +547,14 @@ export class Game implements ModeHost {
     this.cameraRig.update(dt, session.car, tm.speedKmh, { lookBack: tm.input.lookBack });
     session.updateWorld(dt);
     this.pipeline.setSpeedBlur(this.speedBlur(session, tm));
+  }
+
+  /** Rekam untuk tayangan ulang, sampai sesaat setelah garis finis. */
+  private record(tm: Telemetry, simDt: number): void {
+    if (!this.recording || this.recording.full || this.state === 'countdown') return;
+    if (this.state === 'finished' && (this.recordLeft -= simDt) < 0) return;
+    this.recording.capture(simDt);
+    if (this.state === 'racing') this.highlights?.update(tm, this.recording.time);
   }
 
   /** Tepi layar tertarik saat nitro / boost, dan tipis-tipis di kecepatan puncak. */
@@ -548,6 +664,7 @@ export class Game implements ModeHost {
       },
       onResume: () => this.resume(),
       onQuit: () => this.quitToMenu(),
+      onReplay: () => this.wipeTo(() => this.enterReplay()),
       onSettingsChanged: () => {
         this.audio.applyVolumes();
         this.pipeline.applyQuality();
@@ -641,6 +758,11 @@ export class Game implements ModeHost {
       audio: game.audio,
     };
   }
+}
+
+function endingOf({ mode, ticket }: ResultData): Ending {
+  if (ticket) return ticket.escaped ? 'escaped' : 'caught';
+  return mode === 'race' ? 'finish' : 'time_up';
 }
 
 const IDLE_INPUT = (): InputState => ({ steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false, lookBack: false });

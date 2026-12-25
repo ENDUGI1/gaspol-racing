@@ -36,8 +36,15 @@ export class LapTimer {
    */
   raceProgress(pos: THREE.Vector3): number {
     const fraction = this.track.progressOf(pos);
-    const beforeStartLine = !this.started && fraction > 0.5;
-    return this.lapCount + fraction - (beforeStartLine ? 1 : 0);
+    if (!this.started) return this.lapCount + fraction - (fraction > 0.5 ? 1 : 0);
+    return this.lapCount + fraction + this.pendingLap(fraction);
+  }
+
+  /** Mobil bisa sudah melewati garis sebelum `update` mencatatnya; tanpa ini ia terbaca mundur satu putaran. */
+  private pendingLap(fraction: number): number {
+    const step = fraction - this.lastProgress;
+    if (step < -0.5) return this.passed.every(Boolean) ? 1 : 0;
+    return step > 0.5 ? -1 : 0;
   }
 
   update(pos: THREE.Vector3, now: number, speed: number, dt: number) {

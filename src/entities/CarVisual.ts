@@ -37,6 +37,9 @@ export interface CarPose {
 export class CarVisual {
   readonly group = new THREE.Group();
 
+  /** Pose terakhir yang ditampilkan, untuk direkam tayangan ulang. */
+  readonly shown = { steer: 0, forwardSpeed: 0, suspension: W.restLength as number, braking: false, airTime: 0, accelLeft: 0, accelForward: 0 };
+
   private wheelHolders: THREE.Object3D[] = [];
   private wheelSpinners: THREE.Object3D[] = [];
   /** Bodi di atas suspensi; disembunyikan di kamera kokpit. */
@@ -78,6 +81,9 @@ export class CarVisual {
   sync(pose: CarPose, dt: number): void {
     this.group.position.copy(pose.position);
     this.group.quaternion.copy(pose.quaternion);
+    const { steer, forwardSpeed, braking, airTime, accelLeft, accelForward } = pose;
+    const suspension = [0, 1, 2, 3].reduce((sum, i) => sum + pose.suspensionLength(i), 0) / 4;
+    Object.assign(this.shown, { steer, forwardSpeed, suspension, braking, airTime, accelLeft, accelForward });
 
     const spin = (pose.forwardSpeed / W.radius) * dt;
     for (let i = 0; i < this.wheelHolders.length; i++) {

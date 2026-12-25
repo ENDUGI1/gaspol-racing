@@ -148,6 +148,9 @@ export class RaceSession {
     }
   }
 
+  /** Semua mobil sesi ini, pemain di indeks 0, termasuk patroli cadangan yang belum terlihat. */
+  get allCars(): readonly Car[] { return this.cars; }
+
   /** Mobil lain yang sedang ada di lintasan. */
   get rivals(): Car[] {
     return [...this.bots, ...this.patrols.filter((p) => p.onRoad)].map((r) => r.car);

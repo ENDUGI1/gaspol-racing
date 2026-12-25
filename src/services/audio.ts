@@ -442,6 +442,18 @@ export class GameAudio {
     osc.stop(t + 0.1);
   }
 
+  private tap: MediaStreamAudioDestinationNode | null = null;
+
+  /** Salinan suara game untuk direkam bersama video; null kalau suara belum dinyalakan. */
+  stream(): MediaStream | null {
+    if (!this.ctx) return null;
+    if (!this.tap) {
+      this.tap = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.tap);
+    }
+    return this.tap.stream;
+  }
+
   /** Klik radio dibuka: dua nada pendek yang disaring sempit seperti pengeras suara kecil. */
   radioClick() {
     if (!this.ctx) return;
