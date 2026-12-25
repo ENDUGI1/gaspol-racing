@@ -6,7 +6,10 @@ import type { FineLine } from './modes/FineBook';
 export type RaceMode = 'trial' | 'race' | 'drift' | 'rush' | 'chase';
 export type Difficulty = 'easy' | 'med' | 'hard';
 
-export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean; weather?: WeatherPlan }
+/** Start diam di grid, atau bergulir: barisan sudah melaju saat lampu padam. */
+export type StartStyle = 'grid' | 'rolling';
+
+export interface RaceOpts { laps: number; difficulty: Difficulty; quali: boolean; weather?: WeatherPlan; start?: StartStyle }
 
 export const DEFAULT_RACE_OPTS: RaceOpts = { laps: 3, difficulty: 'med', quali: false };
 

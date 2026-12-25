@@ -18,6 +18,8 @@ import { disposeGeometries, type SceneLook } from './RenderPipeline';
 import type { InputState } from '../ui/input';
 import { LapTimer } from '../world/LapTimer';
 import { VehicleFx } from './systems/VehicleFx';
+import { Formation, runUpFor } from './systems/Formation';
+import { countdownSeconds } from './systems/Countdown';
 import { BOT_NAMES, FIXED_DT } from '../core/constants';
 import { settings } from '../data/settings';
 
@@ -27,6 +29,8 @@ export interface SessionSpec {
   /** Posisi grid pemain; undefined = mulai di garis start biasa. */
   gridSlot?: number;
   bots: BotSkill[];
+  /** Mulai sebagai barisan yang sudah melaju; mobil pemain dipandu sampai balapan dimulai. */
+  rollingStart?: boolean;
   /** Diabaikan di sirkuit yang memang selalu hujan. */
   weather?: WeatherPlan;
 }
@@ -67,6 +71,8 @@ export class RaceSession {
   private readonly cars: Car[];
   private readonly nameplates: THREE.Sprite[] = [];
   private autopilot: Bot | null = null;
+  /** Ada hanya selama iring-iringan start bergulir. */
+  private formation: Formation | null = null;
   private playerParked = false;
   private accumulator = 0;
   private playerSlipstream = false;
@@ -86,7 +92,8 @@ export class RaceSession {
     this.cones = built.cones;
     this.nightLights = built.nightLights;
 
-    const spawn = spec.gridSlot !== undefined ? this.track.gridSlot(spec.gridSlot) : undefined;
+    const runUp = spec.rollingStart ? runUpFor(this.track) : 0;
+    const spawn = spec.gridSlot !== undefined ? this.track.gridSlot(spec.gridSlot, runUp) : undefined;
     this.car = new Car(this.world, this.scene, this.track, spec.preset, spawn);
     // Lampu dipasang sejak awal walau belum menyala: menambah lampu di tengah balapan memaksa kompilasi ulang shader
     this.headlight = theme.night || this.weather.canRain ? addHeadlight(this.car) : null;
@@ -94,16 +101,30 @@ export class RaceSession {
     const freeSlots = [0, 1, 2, 3].filter((s) => s !== spec.gridSlot);
     spec.bots.forEach((skill, i) => {
       const preset = BOT_PRESETS[i % BOT_PRESETS.length];
-      const car = new Car(this.world, this.scene, this.track, preset, this.track.gridSlot(freeSlots[i]));
+      const car = new Car(this.world, this.scene, this.track, preset, this.track.gridSlot(freeSlots[i], runUp));
       this.bots.push(new Bot(car, this.track, skill));
       this.nameplates.push(addNameplate(car, BOT_NAMES[i], preset.color));
     });
 
     this.cars = [this.car, ...this.bots.map((b) => b.car)];
+    if (spec.rollingStart) this.formation = this.lineUp(spec.gridSlot ?? 0, freeSlots, runUp / countdownSeconds(true));
     this.lapTimer = new LapTimer(this.track);
     this.fx = new VehicleFx(this.scene, this.track, this.weather);
     this.applyWeather();
   }
+
+  /** Semua mobil langsung melaju dalam barisan; mobil pemain dipandu pengemudi sementara. */
+  private lineUp(playerSlot: number, botSlots: number[], speed: number): Formation {
+    for (const car of this.cars) car.launch(speed);
+    const escort = new Bot(this.car, this.track, BOT_SKILLS[1]);
+    return new Formation(this.track, [escort, ...this.bots].map((pilot, i) => {
+      const slot = i === 0 ? playerSlot : botSlots[i - 1];
+      return { pilot, slot, lane: this.track.gridLane(slot) };
+    }), speed);
+  }
+
+  /** Boleh mulai? Di start bergulir: setelah barisan sampai di dekat garis. */
+  get readyToStart(): boolean { return this.formation?.ready ?? true; }
 
   /** Resep pencahayaan sirkuit ini untuk RenderPipeline. */
   get look(): SceneLook {
@@ -131,6 +152,9 @@ export class RaceSession {
   get rivals(): Car[] {
     return [...this.bots, ...this.patrols.filter((p) => p.onRoad)].map((r) => r.car);
   }
+
+  /** Kembalikan mobil pemain ke lintasan, tidak di atas mobil lain. */
+  recoverPlayer(): void { this.car.reset(this.cars); }
 
   /** Mobil pemain direm sampai diam dan kemudinya dilepas (tertangkap patroli). */
   parkPlayer(): void { this.playerParked = true; }
@@ -161,9 +185,10 @@ export class RaceSession {
 
   /**
    * Jalankan fisika dengan langkah tetap, lalu sinkronkan visual dengan interpolasi.
-   * @param botsRacing false = lawan diam di tempat (countdown)
+   * @param botsRacing false = belum mulai (countdown): lawan diam di tempat atau beriringan
    */
   simulate(dt: number, readInput: () => InputState, botsRacing: boolean): void {
+    if (botsRacing) this.formation = null;
     const slip = this.computeSlipstream();
     this.playerSlipstream = slip[0];
     const playerSurface: Surface = { onGrass: this.playerOnGrass(), gripMul: this.track.grip, slipstream: slip[0] };
@@ -171,6 +196,11 @@ export class RaceSession {
 
     this.accumulator += dt;
     while (this.accumulator >= FIXED_DT) {
+      if (this.formation) {
+        this.formation.drive(FIXED_DT, () => ({ onGrass: false, gripMul: this.track.grip }));
+        this.stepPhysics();
+        continue;
+      }
       if (this.playerParked) {
         this.car.update(FIXED_DT, PARKED, playerSurface);
       } else if (this.autopilot) {
@@ -191,11 +221,7 @@ export class RaceSession {
         const surface = { onGrass: !this.track.isOnRoad(patrol.car.group.position), gripMul: this.track.grip };
         patrol.update(FIXED_DT, surface, this.car, this.pursuit, botsRacing);
       }
-      this.world.step();
-      this.car.postPhysics();
-      for (const patrol of this.patrols) if (patrol.onRoad) patrol.car.postPhysics();
-      for (const bot of this.bots) bot.car.postPhysics();
-      this.accumulator -= FIXED_DT;
+      this.stepPhysics();
     }
 
     const alpha = this.accumulator / FIXED_DT;
@@ -203,6 +229,14 @@ export class RaceSession {
     for (const bot of this.bots) bot.car.visualSync(alpha, dt);
     for (const patrol of this.patrols) patrol.sync(alpha, dt);
     this.syncCones();
+  }
+
+  private stepPhysics(): void {
+    this.world.step();
+    this.car.postPhysics();
+    for (const patrol of this.patrols) if (patrol.onRoad) patrol.car.postPhysics();
+    for (const bot of this.bots) bot.car.postPhysics();
+    this.accumulator -= FIXED_DT;
   }
 
   /** Majukan jam dunia (awan, ombak, angin) dan geser matahari + lampu mengikuti titik fokus. */

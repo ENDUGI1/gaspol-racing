@@ -38,7 +38,7 @@ export class RaceVsAiMode extends BaseMode {
   }
 
   sessionNeeds(): SessionNeeds {
-    return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts) };
+    return { gridSlot: this.request.gridSlot ?? 0, bots: botsFor(this.opts), rollingStart: this.opts.start === 'rolling' };
   }
 
   onGo(now: number): void {

@@ -16,7 +16,7 @@ import { BOT_NAMES } from '../core/constants';
 import { dailySeed, todayStr, getDailyChallenge } from '../data/daily';
 import type { WeatherPlan } from '../world/weather';
 import { fetchTop, leaderboardAvailable } from '../services/leaderboard';
-import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing, Ticket } from '../game/types';
+import type { Difficulty, RaceMode, RaceOpts, ResultData, Standing, StartStyle, Ticket } from '../game/types';
 import { icon, medalIcon, type IconName } from './icons';
 import { Input } from './input';
 import { TrackEditor } from './TrackEditor';
@@ -194,6 +194,11 @@ export class Menu {
         ${pill('quali', '1', t('yes'), o.quali)}
         ${pill('quali', '0', t('no'), !o.quali)}
       </div>
+      <h3>${t('setup_start')}</h3>
+      <div class="tabs">
+        ${pill('start', 'grid', t('start_grid'), o.start !== 'rolling')}
+        ${pill('start', 'rolling', t('start_rolling'), o.start === 'rolling')}
+      </div>
       <button class="mbtn primary go" data-act="go">${t('setup_go')}</button>
       ${backButton()}
     `, 'setup');
@@ -202,6 +207,7 @@ export class Menu {
       if (group === 'diff') o.difficulty = val as Difficulty;
       if (group === 'weather') o.weather = val as WeatherPlan;
       if (group === 'quali') o.quali = val === '1';
+      if (group === 'start') o.start = val as StartStyle;
       this.showRaceSetup(trackId);
     });
     this.bind({

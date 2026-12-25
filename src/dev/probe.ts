@@ -77,7 +77,7 @@ export async function lap(trackId: string, o: LapOptions = {}): Promise<string> 
   }
   let resets = 0;
   const reset = car.reset.bind(car);
-  car.reset = () => { resets++; reset(); };
+  car.reset = (traffic) => { resets++; reset(traffic); };
 
   const times: string[] = [];
   const jumps: string[] = [];

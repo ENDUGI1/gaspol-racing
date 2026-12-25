@@ -221,8 +221,18 @@ Rencana pengembangan, urut dari yang paling berdampak. Centang `[x]` kalau sudah
 - [x] **AI** mengerem sebelum puncak yang menyambung ke tikungan, tidak menyalip di sisi dalam tikungan tajam, mengalah saat mobil depannya tersangkut, mundur dari tembok
 - [x] **Kartu sirkuit** memuat siluet bukit dan beda tinggi
 - [x] **Musim rekor baru** — waktu di sirkuit datar tidak sebanding (data lama tidak dihapus)
-- [ ] Kandidat berikutnya: start bergulir, AI lebih sabar di kerumunan lap pertama, bukit di editor sirkuit
 
 ---
 
-**Status:** v1.1 ✅. Riwayat sebelumnya ada di log git.
+## 🚦 v1.2 — Balapan yang Rapi
+
+- [x] **AI membaca lalu lintas** (`entities/traffic.ts`) — jaga jarak rem, hanya pindah ke jalur yang kosong, memberi ruang mobil di samping, sabar kalau tidak muat
+- [x] **AI di lompatan** — ancang-ancang ke sisi dalam dan lebih pelan di tikungan pendaratan
+- [x] **Reset ke tempat kosong** — berlaku untuk pemain dan AI; dulu bisa muncul di atas mobil lain
+- [x] **Start bergulir** — barisan dipandu, lampu merah ditahan sampai mobil terdepan mendekati garis
+- [x] **Simulator balapan** (`npm run sim`) — 144 balapan: reset 112 → 2, waktu macet 4,5 → 0,1 detik per balapan, jumlah menyalip tetap
+- [ ] Kandidat berikutnya: start bergulir di kejuaraan, bukit di editor sirkuit, sifat menyalip yang beda tiap lawan
+
+---
+
+**Status:** v1.2 ✅. Riwayat sebelumnya ada di log git.

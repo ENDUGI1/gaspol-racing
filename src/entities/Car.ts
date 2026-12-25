@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { InputState } from '../ui/input';
+import { clearSpot } from './traffic';
 import type { TrackData } from '../world/TrackData';
 import type { CarPreset } from './carPresets';
 import { CAR_TUNING as CFG } from './carTuning';
@@ -448,12 +449,10 @@ export class Car {
     this.lastVel.set(f.x * speed, 0, f.z * speed);
   }
 
-  /** Kembalikan mobil ke titik lintasan terdekat, menghadap arah lintasan. */
-  reset(): void {
-    const idx = this.track.nearestIndex(this.group.position);
-    const s = this.track.samples[idx];
-    const tan = this.track.tangents[idx];
-    this.placeAt(new THREE.Vector3(s.x, s.y + 1, s.z), Math.atan2(tan.x, tan.z));
+  /** Kembalikan mobil ke titik lintasan terdekat yang lowong, menghadap arah lintasan. */
+  reset(traffic: readonly Car[] = []): void {
+    const spot = clearSpot(this.track, this, traffic);
+    this.placeAt(spot.pos, spot.yaw);
   }
 
   placeAt(pos: THREE.Vector3, yaw: number): void {

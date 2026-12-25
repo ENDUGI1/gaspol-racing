@@ -9,6 +9,9 @@ const N = TRACK_SAMPLES;
 /** Sampel ke depan & belakang yang ikut menentukan tinggi permukaan (~45 m). */
 const SURFACE_WINDOW = 40;
 const SURFACE_SOFTNESS_M = 2.5;
+/** Selepas ramp mobil melayang lurus lalu mendarat miring: sejauh ini tikungan harus diambil lebih pelan. */
+const FLIGHT_M = 60;
+const FLIGHT_CONTROL = 0.72;
 /** Dipakai ulang: dipanggil puluhan ribu kali saat sirkuit dibangun. */
 const gaps = new Float64Array(SURFACE_WINDOW * 2 + 1);
 
@@ -20,6 +23,8 @@ export class TrackData {
   slopes: number[] = [];
   /** Kelengkungan tegak (1/m): + = puncak, - = lembah. */
   crests: number[] = [];
+  /** Bagian cengkeraman menikung yang bisa diandalkan (1 = penuh); berkurang di ruas lompatan. */
+  control: number[] = new Array(N).fill(1);
   startPos: THREE.Vector3;
   startYaw: number;
   lapLength = 0;
@@ -55,6 +60,11 @@ export class TrackData {
     this.slopes = profile.slopes;
     this.crests = profile.crests;
     this.samples.forEach((s, i) => { s.y = profile.heights[i]; });
+
+    for (const at of def.rampsAt ?? []) {
+      const reach = Math.round((FLIGHT_M / this.lapLength) * N);
+      for (let k = 0; k < reach; k++) this.control[(Math.round(at * N) + k) % N] = FLIGHT_CONTROL;
+    }
 
     const si = N - 6;
     const tan = this.tangents[si];
@@ -145,15 +155,22 @@ export class TrackData {
     return Math.atan2(cross, dot); // >0 belok kiri
   }
 
-  /** Titik spawn grid balapan: slot 0 = terdepan */
-  gridSlot(slot: number): { pos: THREE.Vector3; yaw: number } {
-    const idx = (N - 8 - slot * 5 + N) % N;
+  /** Jalur grid (m dari garis tengah, + = kiri): berselang-seling dua kolom. */
+  gridLane(slot: number): number {
+    return (slot % 2 === 0 ? 1 : -1) * this.halfWidth * 0.4;
+  }
+
+  /**
+   * Titik spawn grid balapan: slot 0 = terdepan.
+   * @param runUp jarak tambahan di belakang garis start (m), untuk start bergulir
+   */
+  gridSlot(slot: number, runUp = 0): { pos: THREE.Vector3; yaw: number } {
+    const idx = (N - 8 - slot * 5 - Math.round((runUp / this.lapLength) * N) + N) % N;
     const s = this.samples[idx];
     const tan = this.tangents[idx];
     const left = new THREE.Vector3().crossVectors(UP, tan).normalize();
-    const side = slot % 2 === 0 ? 1 : -1;
     return {
-      pos: s.clone().add(left.multiplyScalar(side * this.halfWidth * 0.4)).add(new THREE.Vector3(0, 0.8, 0)),
+      pos: s.clone().add(left.multiplyScalar(this.gridLane(slot))).add(new THREE.Vector3(0, 0.8, 0)),
       yaw: Math.atan2(tan.x, tan.z),
     };
   }

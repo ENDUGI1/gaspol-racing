@@ -112,7 +112,7 @@ export class Game implements ModeHost {
       onExit: () => this.exitPhoto(),
     });
     this.input = new Input({
-      onReset: () => { if (this.state === 'racing') this.session?.car.reset(); },
+      onReset: () => { if (this.state === 'racing') this.session?.recoverPlayer(); },
       onCamera: () => this.cycleCamera(),
       onPause: () => this.togglePause(),
     });
@@ -190,6 +190,7 @@ export class Game implements ModeHost {
       preset: equippedCar(request.carId),
       gridSlot: needs.gridSlot,
       bots: needs.bots,
+      rollingStart: needs.rollingStart,
       weather: request.opts?.weather,
     });
     mode.attach(session);
@@ -223,7 +224,8 @@ export class Game implements ModeHost {
     this.menu.hide();
     this.input.enabled = false;
     this.state = 'countdown';
-    this.countdown.begin(this.clock());
+    this.countdown.begin(this.clock(), needs.rollingStart);
+    if (needs.rollingStart) this.hud.showToast(t('rolling_hint'), 'flag');
     this.device.enterRace();
   }
 
@@ -412,7 +414,7 @@ export class Game implements ModeHost {
   }
 
   private step(session: RaceSession, mode: GameMode, dt: number, now: number): void {
-    if (this.state === 'countdown' && this.countdown.update(now)) {
+    if (this.state === 'countdown' && this.countdown.update(now, session.readyToStart)) {
       this.state = 'racing';
       this.input.enabled = true;
       mode.onGo(now);
@@ -449,7 +451,7 @@ export class Game implements ModeHost {
   private updateRace(session: RaceSession, mode: GameMode, tm: Telemetry): void {
     const car = session.car;
     if (car.flippedTime > FLIP_RESET_S) {
-      car.reset();
+      session.recoverPlayer();
       this.hud.showToast(t('back_on_track'), 'reset');
     }
     const lap = session.lapTimer;

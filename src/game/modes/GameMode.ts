@@ -23,6 +23,8 @@ export interface ModeHost {
 /** Kebutuhan dunia yang diminta mode sebelum sesi dibangun. */
 export interface SessionNeeds {
   gridSlot?: number;
+  /** Mobil sudah melaju dalam barisan saat lampu padam. */
+  rollingStart?: boolean;
   bots: BotSkill[];
 }
 

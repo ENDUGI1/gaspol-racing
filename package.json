@@ -1,12 +1,13 @@
 {
   "name": "gaspol-racing",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim": "node scripts/race-sim.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",
